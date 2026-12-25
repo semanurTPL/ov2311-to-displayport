@@ -56,6 +56,10 @@ SCCB_HZ (100000), SIM_DIV (1, dokunma), RETIMER_EN (true), RT_RXEQ/RT_LPHS/RT_HS
 register'lari), REDRIVER_EN (true), EQ_ADDR (0x5B), EQ_BOOST (0x01), EQ_DEM (010 = -3.5 dB),
 EQ_VOD (011 = 1000 mVpp).
 
+## IP scriptleri
+ip/PF_IOD_GENERIC_RX_C0.tcl ve ip/MIPI_TRAINING_LITE_C0.tcl: Libero'da Project > Execute Script
+ile calistirilinca IP bilesenlerini dogru ayarlarla olusturur.
+
 ## Zamanlama kisitlari
 constraints/ov2311_dp_timing.sdc: clk_100 tanimi + saat alanlarini asenkron gruplara
 ayirir. Libero'da Derive Constraints'ten sonra ekle, saat adlarini gercek adlarla degistir.
