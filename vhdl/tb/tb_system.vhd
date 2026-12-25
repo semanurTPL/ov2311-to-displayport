@@ -61,6 +61,7 @@ architecture sim of tb_system is
     signal st_id, st_fr, st_crc, st_ecc, st_fix, st_sync, st_uf : std_logic_vector(15 downto 0);
     signal st_flags : std_logic_vector(7 downto 0);
     signal st_rt1, st_rt2, st_eq : std_logic_vector(15 downto 0);
+    signal trn : std_logic;
     signal rt1_rstn, rt2_rstn, rscl, rsda, escl, esda, rt1_ready, rt2_ready, cam_on : std_logic;
     signal rt1_nw, rt2_nw, eq_nw : natural;
     signal rg1, rg2, rge : std_logic_vector(2047 downto 0);
@@ -102,7 +103,7 @@ begin
     dut : entity work.ov2311_dp_top
         generic map (SCCB_HZ => 400_000, SIM_DIV => 10)
         port map (clk_100 => clk_100, pix_clk => pix_clk, pll_lock => '1', rst_n => rst_n, test_en => test_en,
-                  rx_clk => rx_clk, l0_rxd => l0_rxd, l1_rxd => l1_rxd, train_done0 => '1', train_done1 => '1',
+                  rx_clk => rx_clk, l0_rxd => l0_rxd, l1_rxd => l1_rxd, train_done0 => '1', train_done1 => '1', train_rst_n => trn,
                   l0_lp_n => l0n, l1_lp_n => l1n,
                   cam_rst_n => cam_rst_n, cam_scl => scl, cam_sda => sda,
                   rt1_rst_n => rt1_rstn, rt2_rst_n => rt2_rstn, rt2_scl => rscl, rt2_sda => rsda, eq_scl => escl, eq_sda => esda,
@@ -380,6 +381,7 @@ begin
         wait for 1 us; rst_n <= '1'; wait for 10 us;
         chk(cam_rst_n = '0', "test_en = 0 iken sensor kapali (XSHUTDOWN = 0)");
         chk(rt1_rstn = '0' and rt2_rstn = '0', "test_en = 0 iken iki retimer resette (RSTN = 0)");
+        chk(trn = '1', "training reseti (train_rst_n) rx_clk ile birakildi");
 
         report "== test_en = 1";
         test_en <= '1';

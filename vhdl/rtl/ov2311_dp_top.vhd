@@ -39,6 +39,8 @@ entity ov2311_dp_top is
         l1_rxd       : in    std_logic_vector(7 downto 0);
         train_done0  : in    std_logic;
         train_done1  : in    std_logic;
+        train_rst_n  : out   std_logic;     -- -> AND2 (ya da dogrudan) -> iki MIPI_TRAINING_LITE RESET_N_I:
+                                            --    rst_n, RX_CLK_G alaninda senkron birakilmis
         l0_lp_n, l1_lp_n : in std_logic;   -- IOD LP_DATA_N (hat 0 / hat 1)
         cam_rst_n    : out   std_logic;
         cam_scl      : inout std_logic;
@@ -85,7 +87,15 @@ architecture rtl of ov2311_dp_top is
     signal eq_scl_low, eq_sda_low, eq_busy, eq_done, eq_ack, eq_id : std_logic;
     signal eq_val  : std_logic_vector(7 downto 0);
     signal eq_sda_i : std_logic;
+    signal trs : std_logic_vector(2 downto 0) := (others => '0');
 begin
+    -- training reseti: rst_n = 0 iken hemen 0, birakilinca 3 rx_clk sonra 1
+    process(rx_clk, rst_n) begin
+        if rst_n = '0' then trs <= (others => '0');
+        elsif rising_edge(rx_clk) then trs <= trs(1 downto 0) & '1'; end if;
+    end process;
+    train_rst_n <= trs(2);
+
     u_cam : entity work.ov2311_mipi_top
         generic map (BIT_REVERSE => BIT_REVERSE, TEST_PATTERN => TEST_PATTERN, SCCB_HZ => SCCB_HZ,
                     RETIMER_EN => RETIMER_EN)

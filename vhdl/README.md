@@ -39,6 +39,7 @@ tb/ yalniz benzetim icin; Libero'ya EKLEME (dp_transmitter_C0_stub.vhd gercek IP
 | rx_clk, l0_rxd, l1_rxd | PF_IOD_GENERIC_RX RX_CLK_G, L0_RXD_DATA, L1_RXD_DATA |
 | l0_lp_n, l1_lp_n | PF_IOD_GENERIC_RX L0_LP_DATA_N, L1_LP_DATA_N |
 | train_done0/1 | MIPI_TRAINING_LITE (hat 0/1) TRAINING_DONE_O |
+| train_rst_n | cikis: CLK_TRAIN_DONE ile AND -> iki MIPI_TRAINING_LITE RESET_N_I; rst_n, RX_CLK_G ile senkron birakilmis |
 | cam_rst_n, cam_scl, cam_sda | kamera XSHUTDOWN, SCL, SDA pinleri |
 | rt1_rst_n | retimer 1 RSTN (acik-drenaj, 1.8 V); I2C'si cam_scl/cam_sda ile ortak |
 | rt2_rst_n, rt2_scl, rt2_sda | retimer 2 RSTN (acik-drenaj), kendi SCL/SDA hatti (1.8 V) |
