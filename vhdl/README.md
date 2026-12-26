@@ -8,7 +8,7 @@ Adim adim kurulum, tum baglantilar ve semalar: "OV2311 -> DisplayPort kurulum
 kilavuzu" dokumani.
 
 ## Ozet
-- Giris saati: kartin 100 MHz osilatoru (`clk_100`). PF_CCC: 27 MHz `pix_clk`, 24 MHz kamera XCLK.
+- Giris saati: kartin 50 MHz osilatoru (`clk_50`). PF_CCC: 27 MHz `pix_clk`, 24 MHz kamera XCLK.
 - Kamera: OV2311, 2 hat, 800 Mbps/hat (RX_CLK_G 100 MHz), 1600x1300 RAW10, VTS 1476.
 - Kirpma: 1600x1300 -> 1280x1024 (ortadan). Ekran: VESA 1280x1024@60 (108 MHz, 4 piksel/saat = 27 MHz).
 - DDR yok: 131072 x 33 bit satir FIFO'su (LSRAM), ekran kameraya her karede 0-1 bos satirla kilitlenir.
@@ -32,7 +32,7 @@ tb/ yalniz benzetim icin; Libero'ya EKLEME (dp_transmitter_C0_stub.vhd gercek IP
 ## Ust blok portlari (ov2311_dp_top)
 | Port | Baglanti |
 |---|---|
-| clk_100 | 100 MHz pin (ayni pin PF_CCC REF_CLK_0) |
+| clk_50 | 50 MHz pin (ayni pin PF_CCC REF_CLK_0) |
 | pix_clk / pll_lock | PF_CCC OUT0_FABCLK_0 (27 MHz) / PLL_LOCK_0 |
 | rst_n | reset butonu (aktif dusuk) |
 | test_en | senin UART blogun (1 = baslat, her 0->1 bastan baslatir) |
@@ -40,6 +40,9 @@ tb/ yalniz benzetim icin; Libero'ya EKLEME (dp_transmitter_C0_stub.vhd gercek IP
 | l0_lp_n, l1_lp_n | PF_IOD_GENERIC_RX L0_LP_DATA_N, L1_LP_DATA_N |
 | train_done0/1 | MIPI_TRAINING_LITE (hat 0/1) TRAINING_DONE_O |
 | train_rst_n | cikis: CLK_TRAIN_DONE ile AND -> iki MIPI_TRAINING_LITE RESET_N_I; rst_n, RX_CLK_G ile senkron birakilmis |
+| xcvr_init_done, tx_pll_lock | giris: PF_INIT_MONITOR XCVR_INIT_DONE ve PF_TX_PLL PLL_LOCK |
+| xcvr_rst_n | cikis: PF_XCVR_ERM LANE0/1 PMA_ARST_N ve PCS_ARST_N; TX PLL kilitlenene kadar 0 (referans saat gec gelirse bekler). Referans saat cipinin ayari bu tasarimin disinda |
+
 | cam_rst_n, cam_scl, cam_sda | kamera XSHUTDOWN, SCL, SDA pinleri |
 | rt1_rst_n | retimer 1 RSTN (acik-drenaj, 1.8 V); I2C'si cam_scl/cam_sda ile ortak |
 | rt2_rst_n, rt2_scl, rt2_sda | retimer 2 RSTN (acik-drenaj), kendi SCL/SDA hatti (1.8 V) |
@@ -53,7 +56,7 @@ tb/ yalniz benzetim icin; Libero'ya EKLEME (dp_transmitter_C0_stub.vhd gercek IP
 | stat_* | UART'a durum: chip_id, frames, crc_err, ecc_err, ecc_fix, sync_err, underflow, rt1, rt2, eq, flags |
 
 Generic: BIT_REVERSE (IOD bit sirasi ters ise true), TEST_PATTERN (sensorun kendi deseni),
-SCCB_HZ (100000), SIM_DIV (1, dokunma), RETIMER_EN (true), RT_RXEQ/RT_LPHS/RT_HSDB/RT_HSTX (retimer
+CLK_HZ (50000000), SCCB_HZ (100000), SIM_DIV (1, dokunma), RETIMER_EN (true), RT_RXEQ/RT_LPHS/RT_HSDB/RT_HSTX (retimer
 register'lari), REDRIVER_EN (true), EQ_ADDR (0x5B), EQ_BOOST (0x01), EQ_DEM (010 = -3.5 dB),
 EQ_VOD (011 = 1000 mVpp).
 
@@ -62,7 +65,7 @@ ip/PF_IOD_GENERIC_RX_C0.tcl ve ip/MIPI_TRAINING_LITE_C0.tcl: Libero'da Project >
 ile calistirilinca IP bilesenlerini dogru ayarlarla olusturur.
 
 ## Zamanlama kisitlari
-constraints/ov2311_dp_timing.sdc: clk_100 tanimi + saat alanlarini asenkron gruplara
+constraints/ov2311_dp_timing.sdc: clk_50 tanimi + saat alanlarini asenkron gruplara
 ayirir. Libero'da Derive Constraints'ten sonra ekle, saat adlarini gercek adlarla degistir.
 Kod VHDL-2008 ve VHDL-93 ile derlenir; GHDL sentezinden hatasiz gecer.
 

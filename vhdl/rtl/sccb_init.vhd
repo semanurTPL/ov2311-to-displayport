@@ -18,7 +18,7 @@ use ieee.numeric_std.all;
 
 entity sccb_init is
     generic (
-        CLK_HZ   : natural := 100_000_000;
+        CLK_HZ   : natural := 50_000_000;
         SCL_HZ   : natural := 100_000;
         DEV_ADDR : std_logic_vector(6 downto 0) := "1100000";   -- 0x60 (0xC0/0xC1)
         PWR_MS   : natural := 10;

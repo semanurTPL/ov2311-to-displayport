@@ -22,7 +22,7 @@ use ieee.numeric_std.all;
 
 entity dp_noaux_ctrl is
     generic (
-        CLK_HZ   : natural := 100_000_000;
+        CLK_HZ   : natural := 50_000_000;
         LANES    : natural := 2;
         LINK_BW  : natural := 16#0A#;      -- 0x06 = 1.62 Gbps/hat (DPCLK 40.5 MHz), 0x0A = 2.7 Gbps/hat (67.5 MHz)
         -- ekran zamanlamasi (piksel): VESA 1280x1024@60, 108 MHz

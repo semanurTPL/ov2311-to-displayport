@@ -2,7 +2,7 @@
 -- ov2311_dp_top
 -- Kendi yazdigimiz mantigin en ust blogu = ov2311_mipi_top + display_out.
 -- SmartDesign'da bu blok Microchip IP'leriyle baglanir (kilavuza bakin):
---   PF_CCC (100 MHz giris)  -> pix_clk 27 MHz, cam_xclk 24 MHz, LOCK
+--   PF_CCC (50 MHz giris)  -> pix_clk 27 MHz, cam_xclk 24 MHz, LOCK
 --   PF_IOD_GENERIC_RX + 2 x MIPI_TRAINING_LITE -> rx_clk, l0/l1_rxd, train_done
 --   2 x pcs_encoder + PF_XCVR_ERM (+ PF_TX_PLL, PF_XCVR_REF_CLK) -> DISP0 / DISP1
 --   + DS100BR111 DP redriver ayari (kendi I2C hatti, SMBus adresi 0x5B, 3.3 V)
@@ -15,6 +15,7 @@ use ieee.numeric_std.all;
 
 entity ov2311_dp_top is
     generic (
+        CLK_HZ       : natural := 50_000_000;   -- clk_50 frekansi (kart osilatoru)
         BIT_REVERSE  : boolean := false;    -- IOD bit sirasi ters ise true
         TEST_PATTERN : boolean := false;    -- true: sensorun kendi test deseni (lens/isiktan bagimsiz)
         SCCB_HZ      : natural := 100_000;
@@ -28,7 +29,7 @@ entity ov2311_dp_top is
         SIM_DIV      : natural := 1         -- yalniz benzetim
     );
     port (
-        clk_100      : in    std_logic;     -- kart osilatoru 100 MHz
+        clk_50      : in    std_logic;     -- kart osilatoru 50 MHz
         pix_clk      : in    std_logic;     -- PF_CCC 27 MHz
         pll_lock     : in    std_logic;     -- PF_CCC LOCK
         rst_n        : in    std_logic;     -- reset butonu (aktif dusuk)
@@ -54,6 +55,10 @@ entity ov2311_dp_top is
         -- DisplayPort (transceiver tarafi)
         dpclk        : in    std_logic;
         xcvr_ready   : in    std_logic;
+        -- transceiver baslatma
+        xcvr_init_done : in  std_logic;     -- PF_INIT_MONITOR XCVR_INIT_DONE
+        tx_pll_lock  : in    std_logic;     -- PF_TX_PLL PLL_LOCK
+        xcvr_rst_n   : out   std_logic;     -- -> PF_XCVR_ERM LANE0/1_PMA_ARST_N ve LANE0/1_PCS_ARST_N
         dp_lane_data : out   std_logic_vector(63 downto 0);
         dp_lane_k    : out   std_logic_vector(7 downto 0);
         dp_rst_n     : out   std_logic;
@@ -88,7 +93,16 @@ architecture rtl of ov2311_dp_top is
     signal eq_val  : std_logic_vector(7 downto 0);
     signal eq_sda_i : std_logic;
     signal trs : std_logic_vector(2 downto 0) := (others => '0');
+    signal xr_s : std_logic_vector(2 downto 0) := (others => '0');
 begin
+    -- transceiver lane reseti: baslatma bitti + TX PLL kilitli. Referans saat gec gelirse
+    -- PLL de gec kilitlenir ve reset o zaman birakilir; kilit duserse reset yeniden verilir.
+    process(clk_50, rst_n) begin
+        if rst_n = '0' then xr_s <= (others => '0');
+        elsif rising_edge(clk_50) then xr_s <= xr_s(1 downto 0) & (xcvr_init_done and tx_pll_lock); end if;
+    end process;
+    xcvr_rst_n <= xr_s(2);
+
     -- training reseti: rst_n = 0 iken hemen 0, birakilinca 3 rx_clk sonra 1
     process(rx_clk, rst_n) begin
         if rst_n = '0' then trs <= (others => '0');
@@ -97,9 +111,9 @@ begin
     train_rst_n <= trs(2);
 
     u_cam : entity work.ov2311_mipi_top
-        generic map (BIT_REVERSE => BIT_REVERSE, TEST_PATTERN => TEST_PATTERN, SCCB_HZ => SCCB_HZ,
+        generic map (CLK_HZ => CLK_HZ, BIT_REVERSE => BIT_REVERSE, TEST_PATTERN => TEST_PATTERN, SCCB_HZ => SCCB_HZ,
                     RETIMER_EN => RETIMER_EN)
-        port map (clk_100 => clk_100, pix_clk => pix_clk, pll_lock => pll_lock, rst_n => rst_n, test_en => test_en,
+        port map (clk_50 => clk_50, pix_clk => pix_clk, pll_lock => pll_lock, rst_n => rst_n, test_en => test_en,
                   rx_clk => rx_clk, l0_rxd => l0_rxd, l1_rxd => l1_rxd, train_done0 => train_done0, train_done1 => train_done1,
                   l0_lp_n => l0_lp_n, l1_lp_n => l1_lp_n,
                   cam_rst_n => cam_rst_n, cam_scl => cam_scl, cam_sda => cam_sda,
@@ -112,8 +126,8 @@ begin
                   stat_underflow => stat_underflow, stat_rt1 => stat_rt1, stat_rt2 => stat_rt2, stat_flags => stat_flags);
 
     u_disp : entity work.display_out
-        generic map (SIM_DIV => SIM_DIV)
-        port map (clk_100 => clk_100, pll_lock => pll_lock, rst_n => rst_n, test_en => test_en,
+        generic map (CLK_HZ => CLK_HZ, SIM_DIV => SIM_DIV)
+        port map (clk_50 => clk_50, pll_lock => pll_lock, rst_n => rst_n, test_en => test_en,
                   pix_clk => pix_clk, dpclk => dpclk, xcvr_ready => xcvr_ready,
                   vid_pix => pix, vid_de => de, vid_vs_pulse => vsp,
                   dp_lane_data => dp_lane_data, dp_lane_k => dp_lane_k, dp_rst_n => dp_rst_n, led_dp_on => led_dp_on);
@@ -121,12 +135,12 @@ begin
     -- DS100BR111 ayari: test_en 0 -> 1 olunca bir kez (kamera yolundan bagimsiz).
     -- Cevap vermezse yalniz stat_eq'da hata gorunur, goruntu yolu durmaz.
     g_eq : if REDRIVER_EN generate
-        process(clk_100, pll_lock, rst_n) begin
+        process(clk_50, pll_lock, rst_n) begin
             if pll_lock = '0' or rst_n = '0' then eq_rs <= (others => '1');
-            elsif rising_edge(clk_100) then eq_rs <= eq_rs(2 downto 0) & '0'; end if;
+            elsif rising_edge(clk_50) then eq_rs <= eq_rs(2 downto 0) & '0'; end if;
         end process;
-        process(clk_100) begin
-            if rising_edge(clk_100) then
+        process(clk_50) begin
+            if rising_edge(clk_50) then
                 eq_en_s <= eq_en_s(0) & test_en;
                 eq_start <= '0';
                 if eq_rst = '1' then eq_started <= '0';
@@ -135,8 +149,8 @@ begin
         end process;
         eq_rst <= eq_rs(3) or not eq_en_s(1);
         u_eq : entity work.i2c_reg_init
-            generic map (CLK_HZ => 100_000_000, SCL_HZ => 100_000, DEV_ADDR => EQ_ADDR, RST_WAIT_US => 100, SEQ => EQ_SEQ)
-            port map (clk => clk_100, rst => eq_rst, start => eq_start, rst_n_out => open,
+            generic map (CLK_HZ => CLK_HZ, SCL_HZ => 100_000, DEV_ADDR => EQ_ADDR, RST_WAIT_US => 100, SEQ => EQ_SEQ)
+            port map (clk => clk_50, rst => eq_rst, start => eq_start, rst_n_out => open,
                       scl_low => eq_scl_low, sda_low => eq_sda_low, sda_in => eq_sda_i,
                       busy => eq_busy, done => eq_done, ack_error => eq_ack, id_error => eq_id, rd_val => eq_val);
     end generate;

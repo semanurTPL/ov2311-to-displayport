@@ -15,12 +15,12 @@ use ieee.numeric_std.all;
 
 entity display_out is
     generic (
-        CLK_HZ   : natural := 100_000_000;
+        CLK_HZ   : natural := 50_000_000;
         LINK_BW  : natural := 16#0A#;      -- 0x0A = 2.7 Gbps/hat (DPCLK 67.5 MHz)
         SIM_DIV  : natural := 1
     );
     port (
-        clk_100      : in  std_logic;   -- APB ve AUX saati (100 MHz)
+        clk_50      : in  std_logic;   -- APB ve AUX saati (50 MHz)
         pll_lock     : in  std_logic;
         rst_n        : in  std_logic;
         test_en      : in  std_logic;
@@ -78,8 +78,8 @@ begin
     -- resetler
     arst    <= (not pll_lock) or (not rst_n);
     dp_arst <= arst or not xcvr_ready;
-    process(clk_100, arst) begin
-        if arst = '1' then rs_sys <= (others => '1'); elsif rising_edge(clk_100) then rs_sys <= rs_sys(2 downto 0) & '0'; end if;
+    process(clk_50, arst) begin
+        if arst = '1' then rs_sys <= (others => '1'); elsif rising_edge(clk_50) then rs_sys <= rs_sys(2 downto 0) & '0'; end if;
     end process;
     process(pix_clk, arst) begin
         if arst = '1' then rs_pix <= (others => '1'); elsif rising_edge(pix_clk) then rs_pix <= rs_pix(2 downto 0) & '0'; end if;
@@ -92,14 +92,14 @@ begin
     dp_rst_n <= dp_n;
 
     -- test_en yukselen kenari -> diziyi baslat
-    process(clk_100) begin
-        if rising_edge(clk_100) then en_s <= en_s(1 downto 0) & test_en; end if;
+    process(clk_50) begin
+        if rising_edge(clk_50) then en_s <= en_s(1 downto 0) & test_en; end if;
     end process;
     start <= en_s(1) and not en_s(2);
 
     u_ctrl : entity work.dp_noaux_ctrl
         generic map (CLK_HZ => CLK_HZ, LANES => 2, LINK_BW => LINK_BW, SIM_DIV => SIM_DIV)
-        port map (clk => clk_100, rst => rst_sys, start => start,
+        port map (clk => clk_50, rst => rst_sys, start => start,
                   paddr => paddr, psel => psel, penable => penable, pwrite => pwrite, pwdata => pwdata,
                   pready => pready, video_on => led_dp_on);
 
@@ -109,7 +109,7 @@ begin
     pval <= (others => vid_de);
     u_dptx : dp_transmitter_C0
         port map (VCLK_I => pix_clk, VRST_N_I => pix_n, DPCLK_I => dpclk, DPRST_N_I => dp_n,
-                  AUX_CLK_I => clk_100, AUX_RST_N_I => sys_n, PCLK_I => clk_100, PRST_N_I => sys_n,
+                  AUX_CLK_I => clk_50, AUX_RST_N_I => sys_n, PCLK_I => clk_50, PRST_N_I => sys_n,
                   PADDR_I => paddr, PWRITE_I => pwrite, PSEL_I => psel, PENABLE_I => penable,
                   PWDATA_I => pwdata, PRDATA_O => prdata, PREADY_O => pready, PSLVERR_O => pslverr,
                   ASYNC_MVID_I => mvid, INT_O => irq,

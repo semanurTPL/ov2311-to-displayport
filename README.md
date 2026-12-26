@@ -1,6 +1,6 @@
 # OV2311 -> PolarFire MPF100T -> DisplayPort
 
-- `vhdl/`    : ANA SURUM (VHDL-2008, paket yok, 100 MHz giris, test_en, AUX'suz DP). Testler: `sh vhdl/run_tests.sh all`
+- `vhdl/`    : ANA SURUM (VHDL-2008, paket yok, 50 MHz giris, test_en, AUX'suz DP). Testler: `sh vhdl/run_tests.sh all`
 - `ekstra_aux_ile_link_egitimi/` : AUX hatti olan bir kart icin link egitimli DP denetleyici (bu kartta kullanilmiyor)
 
 Kurulum kilavuzu (Libero adimlari, semalar, baglanti tablolari) ayri bir dokumanda tutuluyor.

@@ -9,6 +9,7 @@
 --   K = 0: AA register'ina DD yaz
 --   K = 1: AA'yi oku, DD ile karsilastir (farkliysa id_error)
 --   K = 2: AA'yi oku (karsilastirma yok)
+--   K = 3: DD milisaniye bekle (ornegin saat cipinin PLL'inin kilitlenmesi icin)
 --   K = F: liste sonu
 --   Son okunan bayt rd_val'de gorunur.
 -- Cip cevap vermezse ack_error = 1 olur ama blok durmaz, listeyi bitirip
@@ -21,7 +22,7 @@ use ieee.numeric_std.all;
 
 entity i2c_reg_init is
     generic (
-        CLK_HZ      : natural := 100_000_000;
+        CLK_HZ      : natural := 50_000_000;
         SCL_HZ      : natural := 100_000;
         DEV_ADDR    : std_logic_vector(6 downto 0);   -- 7 bit I2C adresi
         RST_WAIT_US : natural := 1000;                -- RSTN birakildiktan sonra bekleme
@@ -63,7 +64,7 @@ architecture rtl of i2c_reg_init is
     end function;
     constant LIST : list_t := mk;
 
-    type st_t is (S_IDLE, S_WAIT, S_FETCH, S_OP, S_START, S_TX, S_RX, S_STOP, S_DONE);
+    type st_t is (S_IDLE, S_WAIT, S_DLY, S_FETCH, S_OP, S_START, S_TX, S_RX, S_STOP, S_DONE);
     signal st      : st_t := S_IDLE;
     signal idx     : natural range 0 to N - 1 := 0;
     signal e       : ent_t;
@@ -129,7 +130,11 @@ begin
                         if waitcnt = 0 then st <= S_FETCH; else waitcnt <= waitcnt - 1; end if;
                     when S_FETCH =>
                         step <= 0;
-                        if e.k = x"F" then st <= S_DONE; else st <= S_OP; end if;
+                        if e.k = x"F" then st <= S_DONE;
+                        elsif e.k = x"3" then waitcnt <= to_integer(unsigned(e.d)) * 1000 * US; st <= S_DLY;
+                        else st <= S_OP; end if;
+                    when S_DLY =>
+                        if waitcnt = 0 then idx <= idx + 1; st <= S_FETCH; else waitcnt <= waitcnt - 1; end if;
                     when S_OP =>
                         q <= 0; tmr <= 0; bitn <= 0; sh <= op_byte;
                         case op is

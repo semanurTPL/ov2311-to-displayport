@@ -9,7 +9,7 @@
 --              test_en = 0 -> sensor kapanir (XSHUTDOWN = 0), akis durur
 --              test_en = 1 -> her sey bastan calisir
 --   - Ekrana giden her piksel, sensorun yolladigi degerle karsilastirilir (1600x1300 -> 1280x1024).
--- Gercek saatler: 100 MHz, rx 100 MHz, piksel 27 MHz, DPCLK 67.5 MHz. Sure ~15 dk.
+-- Gercek saatler: 50 MHz, rx 100 MHz, piksel 27 MHz, DPCLK 67.5 MHz. Sure ~15 dk.
 -- -----------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -50,7 +50,7 @@ architecture sim of tb_system is
         end loop;
         return t;
     end function;
-    signal clk_100, rx_clk, pix_clk, dpclk : std_logic := '0';
+    signal clk_50, rx_clk, pix_clk, dpclk : std_logic := '0';
     signal rst_n, test_en : std_logic := '0';
     signal l0_rxd, l1_rxd : std_logic_vector(7 downto 0) := (others => '0');
     signal l0p, l0n, l1p, l1n : std_logic := '1';
@@ -61,7 +61,9 @@ architecture sim of tb_system is
     signal st_id, st_fr, st_crc, st_ecc, st_fix, st_sync, st_uf : std_logic_vector(15 downto 0);
     signal st_flags : std_logic_vector(7 downto 0);
     signal st_rt1, st_rt2, st_eq : std_logic_vector(15 downto 0);
-    signal trn : std_logic;
+    signal trn, xrn : std_logic;
+    signal tpl : std_logic := '0';
+    signal xr_early : std_logic := '0';
     signal rt1_rstn, rt2_rstn, rscl, rsda, escl, esda, rt1_ready, rt2_ready, cam_on : std_logic;
     signal rt1_nw, rt2_nw, eq_nw : natural;
     signal rg1, rg2, rge : std_logic_vector(2047 downto 0);
@@ -80,7 +82,7 @@ architecture sim of tb_system is
         return (x * 5 + y * 17 + f * 31) mod 1024;
     end function;
 begin
-    clk_100 <= not clk_100 after 5 ns;
+    clk_50 <= not clk_50 after 10 ns;
     rx_clk  <= not rx_clk after 5 ns;
     pix_clk <= not pix_clk after 18519 ps;
     dpclk   <= not dpclk after 7407 ps;
@@ -88,6 +90,8 @@ begin
     sda <= '0' when s_low = '1' else 'Z';
     rscl <= 'H'; rsda <= 'H'; rt1_rstn <= 'H'; rt2_rstn <= 'H';   -- pull-up'lar (RSTN ic pull-up)
     escl <= 'H'; esda <= 'H';
+    tpl <= '1' after 2 ms;   -- referans saat gec geliyor: TX PLL 2 ms'de kilitlenir
+    process begin wait for 1900 us; xr_early <= xrn; wait; end process;
     cam_on <= streaming and rt1_ready and rt2_ready;              -- goruntu iki retimer'dan gecer
 
     u_rt1 : entity work.i2c_dev_model generic map (DEV => 0, ADDR => "1101100")   -- kamera hattinda
@@ -102,12 +106,13 @@ begin
 
     dut : entity work.ov2311_dp_top
         generic map (SCCB_HZ => 400_000, SIM_DIV => 10)
-        port map (clk_100 => clk_100, pix_clk => pix_clk, pll_lock => '1', rst_n => rst_n, test_en => test_en,
+        port map (clk_50 => clk_50, pix_clk => pix_clk, pll_lock => '1', rst_n => rst_n, test_en => test_en,
                   rx_clk => rx_clk, l0_rxd => l0_rxd, l1_rxd => l1_rxd, train_done0 => '1', train_done1 => '1', train_rst_n => trn,
                   l0_lp_n => l0n, l1_lp_n => l1n,
                   cam_rst_n => cam_rst_n, cam_scl => scl, cam_sda => sda,
                   rt1_rst_n => rt1_rstn, rt2_rst_n => rt2_rstn, rt2_scl => rscl, rt2_sda => rsda, eq_scl => escl, eq_sda => esda,
                   stat_rt1 => st_rt1, stat_rt2 => st_rt2, stat_eq => st_eq,
+                  xcvr_init_done => '1', tx_pll_lock => tpl, xcvr_rst_n => xrn,
                   dpclk => dpclk, xcvr_ready => '1', dp_lane_data => lane_data, dp_lane_k => lane_k, dp_rst_n => dp_rst_n,
                   led_init_done => led_init, led_error => led_err, led_camera => led_cam, led_display_lock => led_lock,
                   led_dp_on => led_dp,
@@ -382,6 +387,9 @@ begin
         chk(cam_rst_n = '0', "test_en = 0 iken sensor kapali (XSHUTDOWN = 0)");
         chk(rt1_rstn = '0' and rt2_rstn = '0', "test_en = 0 iken iki retimer resette (RSTN = 0)");
         chk(trn = '1', "training reseti (train_rst_n) rx_clk ile birakildi");
+        if now < 2 ms then wait for 2 ms - now; end if;
+        if xrn /= '1' then wait until xrn = '1' for 10 us; end if;
+        chk(xr_early = '0' and xrn = '1', "transceiver reseti PLL kilidinden once 0, gec gelen kilitten sonra birakildi (" & std_logic'image(xr_early) & std_logic'image(xrn) & ")");
 
         report "== test_en = 1";
         test_en <= '1';

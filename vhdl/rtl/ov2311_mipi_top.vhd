@@ -19,7 +19,7 @@ use ieee.numeric_std.all;
 
 entity ov2311_mipi_top is
     generic (
-        CLK_HZ       : natural := 100_000_000;   -- clk_100 frekansi
+        CLK_HZ       : natural := 50_000_000;   -- clk_50 frekansi
         BIT_REVERSE  : boolean := false;         -- IOD bit sirasi ters ise true
         TEST_PATTERN : boolean := false;         -- true: sensorun kendi test deseni
         SCCB_HZ      : natural := 100_000;       -- SCCB saati (OV2311 400 kHz'e kadar destekler)
@@ -33,7 +33,7 @@ entity ov2311_mipi_top is
     );
     port (
         -- saatler / reset
-        clk_100      : in    std_logic;   -- kart osilatoru 100 MHz (SCCB ve kontrol)
+        clk_50      : in    std_logic;   -- kart osilatoru 50 MHz (SCCB ve kontrol)
         pix_clk      : in    std_logic;   -- PF_CCC: 27 MHz (1280x1024@60, 4 piksel/saat)
         pll_lock     : in    std_logic;   -- PF_CCC LOCK
         rst_n        : in    std_logic;   -- kart reset butonu (aktif dusuk)
@@ -109,8 +109,8 @@ begin
     -- reset senkronlama (her saat alani icin)
     arst    <= (not pll_lock) or (not rst_n);
     rx_arst <= arst or not (train_done0 and train_done1);
-    process(clk_100, arst) begin
-        if arst = '1' then rs_sys <= (others => '1'); elsif rising_edge(clk_100) then rs_sys <= rs_sys(2 downto 0) & '0'; end if;
+    process(clk_50, arst) begin
+        if arst = '1' then rs_sys <= (others => '1'); elsif rising_edge(clk_50) then rs_sys <= rs_sys(2 downto 0) & '0'; end if;
     end process;
     process(pix_clk, arst) begin
         if arst = '1' then rs_pix <= (others => '1'); elsif rising_edge(pix_clk) then rs_pix <= rs_pix(2 downto 0) & '0'; end if;
@@ -121,12 +121,12 @@ begin
     rst_sys <= rs_sys(3); rst_pix <= rs_pix(3); rst_rx <= rs_rx(3);
 
     -- test_en: senkronla; 0 iken sensor blogu resette (XSHUTDOWN = 0), 0->1'de ayar baslar
-    process(clk_100) begin
-        if rising_edge(clk_100) then en_s <= en_s(0) & test_en; end if;
+    process(clk_50) begin
+        if rising_edge(clk_50) then en_s <= en_s(0) & test_en; end if;
     end process;
     rst_cam <= rst_sys or not en_s(1);
-    process(clk_100) begin
-        if rising_edge(clk_100) then
+    process(clk_50) begin
+        if rising_edge(clk_50) then
             start_d <= '0';
             if rst_cam = '1' then started <= '0';
             elsif started = '0' then started <= '1'; start_d <= '1'; end if;
@@ -138,16 +138,16 @@ begin
     g_rt : if RETIMER_EN generate
         u_rt1 : entity work.i2c_reg_init      -- kamera hattinda (cam_scl/cam_sda)
             generic map (CLK_HZ => CLK_HZ, SCL_HZ => RT_I2C_HZ, DEV_ADDR => "1101100", SEQ => RT_SEQ)
-            port map (clk => clk_100, rst => rst_cam, start => start_d, rst_n_out => rt1_rst_l,
+            port map (clk => clk_50, rst => rst_cam, start => start_d, rst_n_out => rt1_rst_l,
                       scl_low => rt1_scl_low, sda_low => rt1_sda_low, sda_in => sda_i,
                       busy => rt1_busy, done => rt1_done, ack_error => rt1_ack, id_error => rt1_id, rd_val => rt1_rev);
         u_rt2 : entity work.i2c_reg_init      -- kendi hattinda (rt2_scl/rt2_sda)
             generic map (CLK_HZ => CLK_HZ, SCL_HZ => RT_I2C_HZ, DEV_ADDR => "1101100", SEQ => RT_SEQ)
-            port map (clk => clk_100, rst => rst_cam, start => start_d, rst_n_out => rt2_rst_l,
+            port map (clk => clk_50, rst => rst_cam, start => start_d, rst_n_out => rt2_rst_l,
                       scl_low => rt2_scl_low, sda_low => rt2_sda_low, sda_in => rt2_sda_i,
                       busy => rt2_busy, done => rt2_done, ack_error => rt2_ack, id_error => rt2_id, rd_val => rt2_rev);
-        process(clk_100) begin
-            if rising_edge(clk_100) then rt_both_d <= rt1_done and rt2_done; end if;
+        process(clk_50) begin
+            if rising_edge(clk_50) then rt_both_d <= rt1_done and rt2_done; end if;
         end process;
         cam_start <= rt1_done and rt2_done and not rt_both_d;   -- ikisi de bitti -> sensor ayarina gec
     end generate;
@@ -170,7 +170,7 @@ begin
     cam_sda <= '0' when (s_sda_low or rt1_sda_low) = '1' else 'Z';
     sda_i   <= to_x01(cam_sda);                      -- pull-up 'H' -> '1' (benzetim icin; sentezde etkisiz)
     u_init : entity work.sccb_init generic map (CLK_HZ => CLK_HZ, SCL_HZ => SCCB_HZ, TEST_PATTERN => TEST_PATTERN)
-        port map (clk => clk_100, rst => rst_cam, start => cam_start, sensor_rst_n => cam_rst_n,
+        port map (clk => clk_50, rst => rst_cam, start => cam_start, sensor_rst_n => cam_rst_n,
                   scl_low => s_scl_low, sda_low => s_sda_low, sda_in => sda_i,
                   busy => init_busy, done => init_done, ack_error => ack_err, id_error => id_err, chip_id => chip_id);
 
@@ -190,8 +190,8 @@ begin
     led_init_done <= init_done;
     led_error     <= ack_err or id_err or fovf or movf or rt1_ack or rt1_id or rt2_ack or rt2_id;
     led_camera    <= c_fr(4);
-    process(clk_100) begin
-        if rising_edge(clk_100) then lk_s <= lk_s(0) & olock; end if;
+    process(clk_50) begin
+        if rising_edge(clk_50) then lk_s <= lk_s(0) & olock; end if;
     end process;
     led_display_lock <= lk_s(1);
 
