@@ -12,7 +12,8 @@ use ieee.numeric_std.all;
 entity csi2_byte_aligner is
     generic (
         BIT_REVERSE  : boolean := false;
-        SEARCH_WORDS : natural := 8      -- hs_active sonrasi kac kelime icinde sync aranir
+        SETTLE_WORDS : natural := 5      -- hs_active sonrasi yok sayilan kelime (D-PHY THS-SETTLE).
+                                         -- Ust sinir yok: sync, hat LP-11'e donene kadar aranir
     );
     port (
         clk        : in  std_logic;
@@ -22,17 +23,17 @@ entity csi2_byte_aligner is
         dout       : out std_logic_vector(7 downto 0) := (others => '0');
         dout_valid : out std_logic;
         sync_found : out std_logic;   -- darbe
-        sync_error : out std_logic    -- darbe: pencere icinde sync bulunamadi
+        sync_error : out std_logic    -- darbe: hat LP-11'e dondu ama sync bulunamadi
     );
 end entity;
 
 architecture rtl of csi2_byte_aligner is
-    signal w, prev        : std_logic_vector(7 downto 0) := (others => '0');
+    signal w, prev, prev2 : std_logic_vector(7 downto 0) := (others => '0');
     signal win            : std_logic_vector(15 downto 0);
     signal locked         : std_logic := '0';
     signal offs           : natural range 0 to 7 := 0;
-    signal search_cnt     : natural range 0 to 15 := 0;
-    signal searching_done : std_logic := '0';
+    signal settle_cnt     : natural range 0 to SETTLE_WORDS := 0;
+    signal hs_d           : std_logic := '0';
     signal hit            : std_logic;
     signal hit_offs       : natural range 0 to 7;
 begin
@@ -45,12 +46,14 @@ begin
 
     win <= w & prev;          -- prev daha eski: alt bitler once geldi
 
-    -- en dusuk kaymadan baslayarak 0xB8 ara
-    process(win)
+    -- 0xB8 ara; hemen oncesindeki 8 bit de 0 olmali (HS-zero), rastgele eslesme elenir
+    process(win, prev2)
+        variable h : std_logic_vector(23 downto 0);
     begin
+        h := win & prev2;
         hit <= '0'; hit_offs <= 0;
         for k in 7 downto 0 loop
-            if win(k + 7 downto k) = x"B8" then hit <= '1'; hit_offs <= k; end if;
+            if h(k + 15 downto k) = x"B800" then hit <= '1'; hit_offs <= k; end if;
         end loop;
     end process;
 
@@ -58,25 +61,22 @@ begin
     begin
         if rising_edge(clk) then
             prev       <= w;
+            prev2      <= prev;
+            hs_d       <= hs_active;
             sync_found <= '0';
             sync_error <= '0';
             dout_valid <= '0';
             if rst = '1' or hs_active = '0' then
-                locked         <= '0';
-                search_cnt     <= 0;
-                searching_done <= '0';
+                locked     <= '0';
+                settle_cnt <= 0;
+                if rst = '0' and hs_d = '1' and locked = '0' then sync_error <= '1'; end if;
             elsif locked = '0' then
-                if searching_done = '0' then
-                    if hit = '1' then
-                        locked     <= '1';
-                        offs       <= hit_offs;
-                        sync_found <= '1';
-                    elsif search_cnt = SEARCH_WORDS - 1 then
-                        searching_done <= '1';
-                        sync_error     <= '1';
-                    else
-                        search_cnt <= search_cnt + 1;
-                    end if;
+                if settle_cnt /= SETTLE_WORDS then
+                    settle_cnt <= settle_cnt + 1;
+                elsif hit = '1' then
+                    locked     <= '1';
+                    offs       <= hit_offs;
+                    sync_found <= '1';
                 end if;
             else
                 dout       <= win(offs + 7 downto offs);

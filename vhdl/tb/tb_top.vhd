@@ -29,7 +29,7 @@ entity tb_top is
         NFRAMES : natural := 8;
         PIX_HALF_PS : natural := 15000;     -- piksel saati yari periyodu
         FIFO_A : natural := 8;
-        OFF0 : natural := 3; OFF1 : natural := 6; SKEW : natural := 2
+        OFF0 : natural := 3; OFF1 : natural := 6; SKEW : natural := 2; NLP00 : natural := 2; NZERO : natural := 6; BADPREP : boolean := false
     );
 end entity;
 
@@ -179,8 +179,8 @@ begin
             if lane = 1 then for j in 1 to SKEW loop put(1, k, rnd8, "11"); k := k + 1; end loop; end if;
             for j in 1 to 2 loop put(lane, k, rnd8, "11"); k := k + 1; end loop;
             for j in 1 to 2 loop put(lane, k, rnd8, "01"); k := k + 1; end loop;
-            for j in 1 to 2 loop put(lane, k, rnd8, "00"); k := k + 1; end loop;
-            for j in 1 to 6 loop put(lane, k, x"00", "00"); k := k + 1; end loop;   -- HS-zero
+            for j in 1 to NLP00 loop if BADPREP and j = NLP00 and lane < 2 then put(lane, k, x"B8", "00"); else put(lane, k, rnd8, "00"); end if; k := k + 1; end loop;
+            for j in 1 to NZERO loop put(lane, k, x"00", "00"); k := k + 1; end loop;   -- HS-zero
             put(lane, k, x"B8", "00"); k := k + 1;                                  -- sync
             nb := 0; i := lane;
             while i < plen loop

@@ -242,7 +242,7 @@ begin
             for j in 1 to 2 loop put(lane, k, rnd8, "11"); k := k + 1; end loop;
             for j in 1 to 2 loop put(lane, k, rnd8, "01"); k := k + 1; end loop;
             for j in 1 to 2 loop put(lane, k, rnd8, "00"); k := k + 1; end loop;
-            for j in 1 to 6 loop put(lane, k, x"00", "00"); k := k + 1; end loop;   -- HS-zero
+            for j in 1 to 14 loop put(lane, k, x"00", "00"); k := k + 1; end loop;   -- HS-zero (2+14 kelime = 160 ns >= THS-PREPARE+THS-ZERO 157.5 ns)
             put(lane, k, x"B8", "00"); k := k + 1;                                  -- sync
             nb := 0; i := lane;
             while i < plen loop

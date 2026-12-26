@@ -21,6 +21,9 @@ $R tb_ecc_crc 2>&1 | grep -o "TB_ECC_CRC.*"
 $R tb_sccb    2>&1 | grep -o "TB_SCCB.*"
 echo "== tb_top (4 piksel/saat, DP TX arayuzu)"
 $R tb_top --ieee-asserts=disable-at-0 2>&1 | sed -n 's/.*(report note): //p' | sed -n '/SONUC/,/TB_TOP/p'
+echo "== tb_top (D-PHY standart sureleri: THS-PREPARE+ZERO 160 ns, LP-HS gecisinde sahte 0xB8)"
+$R tb_top --ieee-asserts=disable-at-0 -gNLP00=5 -gNZERO=11 -gBADPREP=true -gSLOT=80 -gFRAME_CLKS=3840 -gH_BP=18 -gPIX_HALF_PS=14286 \
+  2>&1 | sed -n 's/.*(report note): //p' | sed -n '/SONUC/,/TB_TOP/p'
 echo "== tb_top (2 piksel/saat, even/odd)"
 $R tb_top --ieee-asserts=disable-at-0 -gPPC=2 -gH_ACT=40 -gH_FP=4 -gH_SYNC=4 -gH_BP=16 -gIMGX=8 -gPIX_HALF_PS=7500 \
   2>&1 | sed -n 's/.*(report note): //p' | grep "TB_TOP"
