@@ -17,7 +17,7 @@ use ieee.numeric_std.all;
 use ieee.math_real.all;
 
 entity tb_system is
-    generic ( NFRAMES : natural := 2; EQ_ABSENT : boolean := false );   -- EQ_ABSENT: DS100BR111 cevap vermiyor
+    generic ( NFRAMES : natural := 2; EQ_ABSENT : boolean := false; LANE_SWAP : boolean := false );   -- EQ_ABSENT: DS100BR111 cevap vermiyor
 end entity;
 
 architecture sim of tb_system is
@@ -61,6 +61,8 @@ architecture sim of tb_system is
     signal st_id, st_fr, st_crc, st_ecc, st_fix, st_sync, st_uf : std_logic_vector(15 downto 0);
     signal st_flags : std_logic_vector(7 downto 0);
     signal st_rt1, st_rt2, st_eq : std_logic_vector(15 downto 0);
+    signal lane_out : std_logic_vector(63 downto 0);
+    signal k_out    : std_logic_vector(7 downto 0);
     signal trn, xrn : std_logic;
     signal tpl : std_logic := '0';
     signal xr_early : std_logic := '0';
@@ -90,6 +92,9 @@ begin
     sda <= '0' when s_low = '1' else 'Z';
     rscl <= 'H'; rsda <= 'H'; rt1_rstn <= 'H'; rt2_rstn <= 'H';   -- pull-up'lar (RSTN ic pull-up)
     escl <= 'H'; esda <= 'H';
+    -- LANE_SWAP testinde DP modeli hatlari geri cevirir (dogru calisirsa goruntu yine eslesir)
+    lane_data <= lane_out(31 downto 0) & lane_out(63 downto 32) when LANE_SWAP else lane_out;
+    lane_k    <= k_out(3 downto 0) & k_out(7 downto 4) when LANE_SWAP else k_out;
     tpl <= '1' after 2 ms;   -- referans saat gec geliyor: TX PLL 2 ms'de kilitlenir
     process begin wait for 1900 us; xr_early <= xrn; wait; end process;
     cam_on <= streaming and rt1_ready and rt2_ready;              -- goruntu iki retimer'dan gecer
@@ -105,7 +110,7 @@ begin
     g_noeq : if EQ_ABSENT generate eq_nw <= 0; rge <= (others => '0'); end generate;
 
     dut : entity work.ov2311_dp_top
-        generic map (SCCB_HZ => 400_000, SIM_DIV => 10)
+        generic map (SCCB_HZ => 400_000, SIM_DIV => 10, LANE_SWAP => LANE_SWAP)
         port map (clk_50 => clk_50, pix_clk => pix_clk, pll_lock => '1', rst_n => rst_n, test_en => test_en,
                   rx_clk => rx_clk, l0_rxd => l0_rxd, l1_rxd => l1_rxd, train_done0 => '1', train_done1 => '1', train_rst_n => trn,
                   l0_lp_n => l0n, l1_lp_n => l1n,
@@ -113,7 +118,7 @@ begin
                   rt1_rst_n => rt1_rstn, rt2_rst_n => rt2_rstn, rt2_scl => rscl, rt2_sda => rsda, eq_scl => escl, eq_sda => esda,
                   stat_rt1 => st_rt1, stat_rt2 => st_rt2, stat_eq => st_eq,
                   xcvr_init_done => '1', tx_pll_lock => tpl, xcvr_rst_n => xrn,
-                  dpclk => dpclk, xcvr_ready => '1', dp_lane_data => lane_data, dp_lane_k => lane_k, dp_rst_n => dp_rst_n,
+                  dpclk => dpclk, xcvr_ready => '1', dp_lane_data => lane_out, dp_lane_k => k_out, dp_rst_n => dp_rst_n,
                   led_init_done => led_init, led_error => led_err, led_camera => led_cam, led_display_lock => led_lock,
                   led_dp_on => led_dp,
                   stat_chip_id => st_id, stat_frames => st_fr, stat_crc_err => st_crc, stat_ecc_err => st_ecc,

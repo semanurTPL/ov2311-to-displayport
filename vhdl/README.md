@@ -16,6 +16,20 @@ kilavuzu" dokumani.
   (TPS1 -> TPS2 -> MSA -> video) ile "kor" yayin yapar. Monitor bunu kabul etmeyebilir (kilavuz bolum 8).
 - Kart: DISP0_OUT_H/L, DISP1_OUT_H/L -> DS100BR111 redriver -> koruma -> DP konnektor.
 
+## DisplayPort TX IP surumu: ACIK IS
+
+Kod, DisplayPort Tx kilavuzu DS50003523B'ye (IP surumu 2.2.0) gore yazildi. Libero Catalog'daki IP
+2.1.0 ve bu surume uyum HENUZ BITMEDI:
+- 2.1.0'da `hsync_i` girisi var, display_out'taki component'te yok.
+- 2.1.0'da `pixel_val_i` 1 bit, component'te 4 bit.
+- dp_noaux_ctrl register adresleri 2.2.0 kilavuzuna gore. 2.1.0'in tc_videostream.txt dosyasi adresleri
+  0x00, 0x01, ... diye numaraliyor (MSA 0x30-0x3B). PADDR'in bayt mi kelime mi oldugu kesin degil.
+Bunlar 2.1.0 IP'sinin testbench'i incelenince duzeltilecek; o zamana kadar DP tarafi 2.1.0 IP'siyle kullanima hazir degil.
+
+DP hat sirasi da kesin degil: kilavuz hat L = DP_LANE_DATA_O[32L+31:32L] diyor, Microchip DP referans
+tasariminda hat 0 en ust dilimde. `LANE_SWAP` generic'i (ov2311_dp_top) iki dilimi yer degistirir:
+false = kilavuz (varsayilan), true = DISP0 ve DISP1 verisi yer degistirir.
+
 ## Dosyalar (rtl/ - hepsi Libero'ya eklenir)
 | Dosya | Gorev |
 |---|---|

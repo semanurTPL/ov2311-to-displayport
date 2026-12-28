@@ -17,7 +17,10 @@ entity display_out is
     generic (
         CLK_HZ   : natural := 50_000_000;
         LINK_BW  : natural := 16#0A#;      -- 0x0A = 2.7 Gbps/hat (DPCLK 67.5 MHz)
-        SIM_DIV  : natural := 1
+        SIM_DIV  : natural := 1;
+        -- DP hat sirasi. false: IP kilavuzu (DS50003523B Tablo 4-10): hat L = DP_LANE_DATA_O[32L+31:32L].
+        -- true: iki 32 bitlik dilim yer degistirir (Microchip DP referans tasariminda hat 0 en ust dilimde).
+        LANE_SWAP : boolean := false
     );
     port (
         clk_50      : in  std_logic;   -- APB ve AUX saati (50 MHz)
@@ -30,14 +33,16 @@ entity display_out is
         vid_pix      : in  std_logic_vector(95 downto 0);
         vid_de       : in  std_logic;
         vid_vs_pulse : in  std_logic;
-        dp_lane_data : out std_logic_vector(63 downto 0);   -- hat 0 = 31..0, hat 1 = 63..32 (kilavuz)
-        dp_lane_k    : out std_logic_vector(7 downto 0);    -- hat 0 = 3..0,  hat 1 = 7..4
+        dp_lane_data : out std_logic_vector(63 downto 0);   -- 31..0 -> pcs_encoder_0 (DISP0), 63..32 -> pcs_encoder_1 (DISP1)
+        dp_lane_k    : out std_logic_vector(7 downto 0);    -- 3..0  -> pcs_encoder_0,         7..4   -> pcs_encoder_1
         dp_rst_n     : out std_logic;                       -- -> pcs_encoder RESET_N / EPCS_TxRSTn
         led_dp_on    : out std_logic                        -- dizi bitti, video yayinda
     );
 end entity;
 
 architecture rtl of display_out is
+    signal ip_data : std_logic_vector(63 downto 0);
+    signal ip_k    : std_logic_vector(7 downto 0);
     component dp_transmitter_C0 is
         port (
             VCLK_I, VRST_N_I, DPCLK_I, DPRST_N_I, AUX_CLK_I, AUX_RST_N_I : in std_logic;
@@ -116,5 +121,13 @@ begin
                   VSYNC_I => vid_vs_pulse, PIXEL_VAL_I => pval, PIXEL_DATA_I => vid_pix,
                   HPD_I => one, AUX_RX_IO_I => one,          -- kartta HPD/AUX yok: "monitor bagli" kabul
                   AUX_TX_EN_O => aux_en, AUX_TX_IO_O => aux_tx,
-                  DP_LANE_K_O => dp_lane_k, DP_LANE_DATA_O => dp_lane_data);
+                  DP_LANE_K_O => ip_k, DP_LANE_DATA_O => ip_data);
+    g_noswap : if not LANE_SWAP generate
+        dp_lane_data <= ip_data;
+        dp_lane_k    <= ip_k;
+    end generate;
+    g_swap : if LANE_SWAP generate
+        dp_lane_data <= ip_data(31 downto 0) & ip_data(63 downto 32);
+        dp_lane_k    <= ip_k(3 downto 0) & ip_k(7 downto 4);
+    end generate;
 end architecture;

@@ -17,7 +17,8 @@ entity ov2311_dp_top is
     generic (
         CLK_HZ       : natural := 50_000_000;   -- clk_50 frekansi (kart osilatoru)
         BIT_REVERSE  : boolean := false;    -- IOD bit sirasi ters ise true
-        TEST_PATTERN : boolean := false;    -- true: sensorun kendi test deseni (lens/isiktan bagimsiz)
+        TEST_PATTERN : boolean := false;
+        LANE_SWAP    : boolean := false;    -- DP hat sirasi: false = IP kilavuzu, true = DISP0/DISP1 verisi yer degistirir    -- true: sensorun kendi test deseni (lens/isiktan bagimsiz)
         SCCB_HZ      : natural := 100_000;
         RETIMER_EN   : boolean := true;     -- kartta iki SN65DPHY440 retimer var
         -- DS100BR111 (DP redriver, ENSMB = 1: SMBus modu). Kanal A ve B = DP hat 0 ve 1 (ayni ayar)
@@ -126,7 +127,7 @@ begin
                   stat_underflow => stat_underflow, stat_rt1 => stat_rt1, stat_rt2 => stat_rt2, stat_flags => stat_flags);
 
     u_disp : entity work.display_out
-        generic map (CLK_HZ => CLK_HZ, SIM_DIV => SIM_DIV)
+        generic map (CLK_HZ => CLK_HZ, SIM_DIV => SIM_DIV, LANE_SWAP => LANE_SWAP)
         port map (clk_50 => clk_50, pll_lock => pll_lock, rst_n => rst_n, test_en => test_en,
                   pix_clk => pix_clk, dpclk => dpclk, xcvr_ready => xcvr_ready,
                   vid_pix => pix, vid_de => de, vid_vs_pulse => vsp,
