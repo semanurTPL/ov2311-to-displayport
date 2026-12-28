@@ -31,7 +31,8 @@ entity display_out is
         dpclk        : in  std_logic;   -- PF_XCVR_ERM hat 0 TX_CLK (67.5 MHz)
         xcvr_ready   : in  std_logic;   -- PF_XCVR_ERM TX_READY (iki hat VE'lenmis)
         vid_pix      : in  std_logic_vector(95 downto 0);
-        vid_de       : in  std_logic;
+        vid_de       : in  std_logic;   -- -> pixel_val_i (1 = gecerli 4 piksel)
+        vid_hsync    : in  std_logic;   -- -> hsync_i (1'de aktif, her satirda bir darbe)
         vid_vs_pulse : in  std_logic;
         dp_lane_data : out std_logic_vector(63 downto 0);   -- 31..0 -> pcs_encoder_0 (DISP0), 63..32 -> pcs_encoder_1 (DISP1)
         dp_lane_k    : out std_logic_vector(7 downto 0);    -- 3..0  -> pcs_encoder_0,         7..4   -> pcs_encoder_1
@@ -43,25 +44,38 @@ end entity;
 architecture rtl of display_out is
     signal ip_data : std_logic_vector(63 downto 0);
     signal ip_k    : std_logic_vector(7 downto 0);
+    -- IP 2.1.0'in urettigi Verilog modulu (component/work/dp_transmitter_C0/dp_transmitter_C0.v)
+    -- ile ayni port adlari (kucuk harf), ayni sira ve genislikler.
     component dp_transmitter_C0 is
         port (
-            VCLK_I, VRST_N_I, DPCLK_I, DPRST_N_I, AUX_CLK_I, AUX_RST_N_I : in std_logic;
-            PCLK_I, PRST_N_I : in std_logic;
-            PADDR_I   : in  std_logic_vector(15 downto 0);
-            PWRITE_I, PSEL_I, PENABLE_I : in std_logic;
-            PWDATA_I  : in  std_logic_vector(31 downto 0);
-            PRDATA_O  : out std_logic_vector(31 downto 0);
-            PREADY_O  : out std_logic;
-            PSLVERR_O : out std_logic_vector(1 downto 0);
-            ASYNC_MVID_I : in std_logic_vector(23 downto 0);
-            INT_O     : out std_logic;
-            VSYNC_I   : in  std_logic;
-            PIXEL_VAL_I  : in std_logic_vector(3 downto 0);
-            PIXEL_DATA_I : in std_logic_vector(95 downto 0);
-            HPD_I, AUX_RX_IO_I : in std_logic;
-            AUX_TX_EN_O, AUX_TX_IO_O : out std_logic;
-            DP_LANE_K_O    : out std_logic_vector(7 downto 0);
-            DP_LANE_DATA_O : out std_logic_vector(63 downto 0)
+            async_mvid_i : in  std_logic_vector(23 downto 0);
+            aux_clk_i    : in  std_logic;
+            aux_rst_n_i  : in  std_logic;
+            aux_rx_io_i  : in  std_logic;
+            dpclk_i      : in  std_logic;
+            dprst_n_i    : in  std_logic;
+            hpd_i        : in  std_logic;
+            hsync_i      : in  std_logic;
+            paddr_i      : in  std_logic_vector(15 downto 0);
+            pclk_i       : in  std_logic;
+            penable_i    : in  std_logic;
+            pixel_data_i : in  std_logic_vector(95 downto 0);
+            pixel_val_i  : in  std_logic;
+            prst_n_i     : in  std_logic;
+            psel_i       : in  std_logic;
+            pwdata_i     : in  std_logic_vector(31 downto 0);
+            pwrite_i     : in  std_logic;
+            vclk_i       : in  std_logic;
+            vrst_n_i     : in  std_logic;
+            vsync_i      : in  std_logic;
+            aux_tx_en_o  : out std_logic;
+            aux_tx_io_o  : out std_logic;
+            dp_lane_data_o : out std_logic_vector(63 downto 0);
+            dp_lane_k_o  : out std_logic_vector(7 downto 0);
+            int_o        : out std_logic;
+            prdata_o     : out std_logic_vector(31 downto 0);
+            pready_o     : out std_logic;
+            pslverr_o    : out std_logic_vector(1 downto 0)
         );
     end component;
 
@@ -75,7 +89,6 @@ architecture rtl of display_out is
     signal psel, penable, pwrite, pready, irq, aux_en, aux_tx : std_logic;
     signal pwdata, prdata : std_logic_vector(31 downto 0);
     signal pslverr : std_logic_vector(1 downto 0);
-    signal pval : std_logic_vector(3 downto 0);
     signal mvid : std_logic_vector(23 downto 0);
     signal one : std_logic;
 begin
@@ -111,17 +124,18 @@ begin
     u_mvid : entity work.dp_mvid_meter
         port map (vclk => pix_clk, vrst => rst_pix, dpclk => dpclk, dprst => rst_dp, mvid => mvid, valid => open);
 
-    pval <= (others => vid_de);
     u_dptx : dp_transmitter_C0
-        port map (VCLK_I => pix_clk, VRST_N_I => pix_n, DPCLK_I => dpclk, DPRST_N_I => dp_n,
-                  AUX_CLK_I => clk_50, AUX_RST_N_I => sys_n, PCLK_I => clk_50, PRST_N_I => sys_n,
-                  PADDR_I => paddr, PWRITE_I => pwrite, PSEL_I => psel, PENABLE_I => penable,
-                  PWDATA_I => pwdata, PRDATA_O => prdata, PREADY_O => pready, PSLVERR_O => pslverr,
-                  ASYNC_MVID_I => mvid, INT_O => irq,
-                  VSYNC_I => vid_vs_pulse, PIXEL_VAL_I => pval, PIXEL_DATA_I => vid_pix,
-                  HPD_I => one, AUX_RX_IO_I => one,          -- kartta HPD/AUX yok: "monitor bagli" kabul
-                  AUX_TX_EN_O => aux_en, AUX_TX_IO_O => aux_tx,
-                  DP_LANE_K_O => ip_k, DP_LANE_DATA_O => ip_data);
+        port map (async_mvid_i => mvid, aux_clk_i => clk_50, aux_rst_n_i => sys_n,
+                  aux_rx_io_i => one, hpd_i => one,          -- kartta HPD/AUX yok: "monitor bagli" kabul
+                  dpclk_i => dpclk, dprst_n_i => dp_n,
+                  hsync_i => vid_hsync,
+                  paddr_i => paddr, pclk_i => clk_50, penable_i => penable,
+                  pixel_data_i => vid_pix, pixel_val_i => vid_de,
+                  prst_n_i => sys_n, psel_i => psel, pwdata_i => pwdata, pwrite_i => pwrite,
+                  vclk_i => pix_clk, vrst_n_i => pix_n, vsync_i => vid_vs_pulse,
+                  aux_tx_en_o => aux_en, aux_tx_io_o => aux_tx,
+                  dp_lane_data_o => ip_data, dp_lane_k_o => ip_k,
+                  int_o => irq, prdata_o => prdata, pready_o => pready, pslverr_o => pslverr);
     g_noswap : if not LANE_SWAP generate
         dp_lane_data <= ip_data;
         dp_lane_k    <= ip_k;

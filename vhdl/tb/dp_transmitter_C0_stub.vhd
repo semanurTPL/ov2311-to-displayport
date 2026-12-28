@@ -10,16 +10,17 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity dp_transmitter_C0 is
-    port (
-        VCLK_I, VRST_N_I, DPCLK_I, DPRST_N_I, AUX_CLK_I, AUX_RST_N_I : in std_logic;
-        PCLK_I, PRST_N_I : in std_logic;
-        PADDR_I : in std_logic_vector(15 downto 0); PWRITE_I, PSEL_I, PENABLE_I : in std_logic;
-        PWDATA_I : in std_logic_vector(31 downto 0); PRDATA_O : out std_logic_vector(31 downto 0);
-        PREADY_O : out std_logic; PSLVERR_O : out std_logic_vector(1 downto 0);
-        ASYNC_MVID_I : in std_logic_vector(23 downto 0); INT_O : out std_logic;
-        VSYNC_I : in std_logic; PIXEL_VAL_I : in std_logic_vector(3 downto 0); PIXEL_DATA_I : in std_logic_vector(95 downto 0);
-        HPD_I, AUX_RX_IO_I : in std_logic; AUX_TX_EN_O, AUX_TX_IO_O : out std_logic;
-        DP_LANE_K_O : out std_logic_vector(7 downto 0); DP_LANE_DATA_O : out std_logic_vector(63 downto 0));
+    port (                                  -- IP 2.1.0 port listesi (Verilog'daki gibi kucuk harf)
+        async_mvid_i : in std_logic_vector(23 downto 0);
+        aux_clk_i, aux_rst_n_i, aux_rx_io_i, dpclk_i, dprst_n_i, hpd_i, hsync_i : in std_logic;
+        paddr_i : in std_logic_vector(15 downto 0); pclk_i, penable_i : in std_logic;
+        pixel_data_i : in std_logic_vector(95 downto 0); pixel_val_i : in std_logic;
+        prst_n_i, psel_i : in std_logic; pwdata_i : in std_logic_vector(31 downto 0); pwrite_i : in std_logic;
+        vclk_i, vrst_n_i, vsync_i : in std_logic;
+        aux_tx_en_o, aux_tx_io_o : out std_logic;
+        dp_lane_data_o : out std_logic_vector(63 downto 0); dp_lane_k_o : out std_logic_vector(7 downto 0);
+        int_o : out std_logic; prdata_o : out std_logic_vector(31 downto 0); pready_o : out std_logic;
+        pslverr_o : out std_logic_vector(1 downto 0));
 end entity;
 
 architecture model of dp_transmitter_C0 is
@@ -55,10 +56,10 @@ begin
                         elsif d = 0 and stage = 3 then stage := 4; tps2_ns <= (now - t_tps2) / 1 ns;
                         else stage := 0; end if;
                     when 16#0010# => if d = 1 and stage = 4 then stage := 5; end if;
-                    when 16#00C0# => msa_htotal <= d;
-                    when 16#00C4# => msa_vtotal <= d;
-                    when 16#00D8# => msa_hwidth <= d;
-                    when 16#00DC# => msa_vheight <= d;
+                    when 16#00C8# => msa_htotal <= d;     -- 2.1.0 testbench sirasi
+                    when 16#00CC# => msa_vtotal <= d;
+                    when 16#00E8# => msa_hwidth <= d;
+                    when 16#00EC# => msa_vheight <= d;
                     when others => null;
                 end case;
             end if;
@@ -69,21 +70,25 @@ begin
         variable lines, words, wl : natural := 0;
         variable inl : boolean := false;
         variable seen_vs : boolean := false;
+        variable hs_n : natural := 0;
+        variable hs_d : std_logic := '0';
     begin
         if rising_edge(VCLK_I) then
             mvid <= to_integer(unsigned(ASYNC_MVID_I));
+            if hsync_i = '1' and hs_d = '0' then hs_n := hs_n + 1; end if;   -- 1'de aktif hsync darbeleri
+            hs_d := hsync_i;
             if VSYNC_I = '1' then
                 if seen_vs and lines > 0 then
-                    if lines = 1024 and words = 1024 * 320 then good_frames <= good_frames + 1;
+                    if lines = 1024 and words = 1024 * 320 and hs_n = 1066 then good_frames <= good_frames + 1;
                     else bad_frames <= bad_frames + 1;
-                        report "DP modeli: eksik kare, satir " & integer'image(lines) & ", kelime " & integer'image(words) & " @ " & time'image(now);
+                        report "DP modeli: eksik kare, satir " & integer'image(lines) & ", kelime " &  integer'image(words) & ", hsync " & integer'image(hs_n) & " @ " & time'image(now);
                     end if;
                 end if;
-                seen_vs := true; lines := 0; words := 0; inl := false;
-            elsif PIXEL_VAL_I = "1111" then
+                seen_vs := true; lines := 0; words := 0; inl := false; hs_n := 0;
+            elsif pixel_val_i = '1' then
                 words := words + 1;
                 if not inl then lines := lines + 1; inl := true; end if;
-            elsif PIXEL_VAL_I = "0000" then
+            else
                 inl := false;
             end if;
         end if;

@@ -12,13 +12,14 @@ R="ghdl -r --std=08 --workdir=$W"
 $G rtl/ov2311_init_rom.vhd rtl/csi2_ecc.vhd rtl/csi2_lp_detector.vhd rtl/csi2_byte_aligner.vhd \
    rtl/csi2_lane_merger.vhd rtl/csi2_packet_decoder.vhd rtl/raw10_unpacker.vhd rtl/video_cropper.vhd \
    rtl/async_fifo.vhd rtl/video_out_2ppc.vhd rtl/video_out_4ppc.vhd rtl/sccb_init.vhd rtl/i2c_reg_init.vhd rtl/csi2_rx_top.vhd \
-   rtl/ov2311_mipi_top.vhd rtl/dp_mvid_meter.vhd rtl/dp_noaux_ctrl.vhd
+   rtl/ov2311_mipi_top.vhd rtl/mipi_train_rst.vhd rtl/dp_mvid_meter.vhd rtl/dp_noaux_ctrl.vhd
 $G tb/dp_transmitter_C0_stub.vhd          # DP TX IP'nin benzetim modeli (Libero'da gercek IP gelir)
 $G rtl/display_out.vhd rtl/ov2311_dp_top.vhd
-$G tb/i2c_dev_model.vhd tb/tb_ecc_crc.vhd tb/tb_sccb.vhd tb/tb_top.vhd tb/tb_system.vhd
+$G tb/i2c_dev_model.vhd tb/tb_ecc_crc.vhd tb/tb_sccb.vhd tb/tb_top.vhd tb/tb_system.vhd tb/tb_mipi_train_rst.vhd
 ghdl -e --std=08 --workdir=$W ov2311_dp_top && echo "OV2311_DP_TOP: elaborasyon tamam"
 $R tb_ecc_crc 2>&1 | grep -o "TB_ECC_CRC.*"
 $R tb_sccb    2>&1 | grep -o "TB_SCCB.*"
+$R tb_mipi_train_rst 2>&1 | grep -o "TB_MIPI_TRAIN_RST.*"
 echo "== tb_top (4 piksel/saat, DP TX arayuzu)"
 $R tb_top --ieee-asserts=disable-at-0 2>&1 | sed -n 's/.*(report note): //p' | sed -n '/SONUC/,/TB_TOP/p'
 echo "== tb_top (D-PHY standart sureleri: THS-PREPARE+ZERO 160 ns, LP-HS gecisinde sahte 0xB8)"

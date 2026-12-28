@@ -130,7 +130,7 @@ begin
         generic map (CLK_HZ => CLK_HZ, SIM_DIV => SIM_DIV, LANE_SWAP => LANE_SWAP)
         port map (clk_50 => clk_50, pll_lock => pll_lock, rst_n => rst_n, test_en => test_en,
                   pix_clk => pix_clk, dpclk => dpclk, xcvr_ready => xcvr_ready,
-                  vid_pix => pix, vid_de => de, vid_vs_pulse => vsp,
+                  vid_pix => pix, vid_de => de, vid_hsync => hs, vid_vs_pulse => vsp,
                   dp_lane_data => dp_lane_data, dp_lane_k => dp_lane_k, dp_rst_n => dp_rst_n, led_dp_on => led_dp_on);
 
     -- DS100BR111 ayari: test_en 0 -> 1 olunca bir kez (kamera yolundan bagimsiz).

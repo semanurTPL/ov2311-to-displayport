@@ -6,15 +6,16 @@
 --   1. video kapali, hat sayisi, scrambler kapali, enhanced framing
 --   2. TPS1 (saat kurtarma deseni) TPS1_US mikrosaniye
 --   3. TPS2 (esitleme deseni)      TPS2_US mikrosaniye
---   4. desen kapali, MSA + link zamanlama register'lari, scrambler acik, video acik
+--   4. desen kapali, MSA register'lari, scrambler acik, video acik
 -- UYARI: Monitor hiz ve hat sayisini AUX'tan ogrenemedigi icin cogu monitor bu
 -- yayini kabul etmez (DP standardindaki "AUX'suz egitim" opsiyoneldir).
 --
--- Register adresleri: Microchip DisplayPort Tx User Guide DS50003523B.
--- [UG]  = adres kilavuzda var.
--- [TAHMIN] = adres/sira kilavuzda yok; Libero'da IP uretilince
---   component/Microchip/SolutionCore/dp_transmitter/<surum>/Stimulus/tc_videostream.txt
---   icindeki APB yazmalariyla karsilastirip asagidaki SEQ tablosunu duzeltin.
+-- Register adresleri (IP 2.1.0): Libero'nun urettigi DisplayPort_tb.v ve tc_videostream.txt.
+--   tc_videostream.txt adresleri register numarasidir; testbench PADDR'a numara x 4 yazar
+--   (paddr = {waddr[13:0], 2'd0}), yani PADDR bayt adresidir. Asagidaki adresler bayt adresi.
+-- [TB]   = 2.1.0 testbench'inde var.
+-- [UG22] = yalniz 2.2.0 kilavuzunda (DS50003523B) var, 2.1.0 testbench'i bu register'a yazmiyor:
+--          2.1.0'da varligi DOGRULANMADI.
 -- -----------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -49,19 +50,18 @@ end entity;
 
 architecture rtl of dp_noaux_ctrl is
     -- IP register'lari
-    constant R_VIDEO_EN  : natural := 16#0000#;  -- [UG] video_stream_enable
-    constant R_FRAMING   : natural := 16#0004#;  -- [TAHMIN] enhanced framing kontrolu
-    constant R_LANES     : natural := 16#0008#;  -- [UG] lane_number
-    constant R_SCRAMBLER : natural := 16#0010#;  -- [UG] scrambler_enable
-    constant R_TRAINING  : natural := 16#0018#;  -- [UG] training_pattern_mode (1 = TPS1, 2 = TPS2)
+    constant R_VIDEO_EN  : natural := 16#0000#;  -- [TB] 0x00 video_stream_enable
+    constant R_CTRL1     : natural := 16#0004#;  -- [TB] 0x01, testbench 0 yaziyor (anlami belgesiz)
+    constant R_LANES     : natural := 16#0008#;  -- [TB] 0x02 hat sayisi
+    constant R_LANEMASK  : natural := 16#000C#;  -- [TB] 0x03, testbench 4 hatla 0xF yaziyor (2 hat icin deger DOGRULANMADI)
+    constant R_SCRAMBLER : natural := 16#0010#;  -- [TB] 0x04 scrambler_enable
+    constant R_SKEW      : natural := 16#0014#;  -- [TB] 0x05 inter-lane skew enable
+    constant R_TRAINING  : natural := 16#0018#;  -- [UG22] training_pattern_mode (1 = TPS1, 2 = TPS2)
 
     -- turetilen degerler
     constant H_TOT  : natural := H_ACT + H_FP + H_SYNC + H_BP;
     constant V_TOT  : natural := V_ACT + V_FP + V_SYNC + V_BP;
     constant DPK    : natural := LINK_BW * 27000 / 4;                -- DPCLK kHz (link hizi / 40)
-    constant LINE_D : natural := (H_TOT * DPK + PCLK_KHZ / 2) / PCLK_KHZ;
-    constant HBL_D  : natural := ((H_TOT - H_ACT) * DPK + PCLK_KHZ / 2) / PCLK_KHZ;
-    constant TU_W   : natural := (64 * PCLK_KHZ * 3 / LANES + 16 * DPK - 1) / (16 * DPK);
     constant NVID   : natural := 32768;
     constant MVID   : natural := natural(real(NVID) * real(PCLK_KHZ) / real(4 * DPK));
     constant US     : natural := CLK_HZ / 1_000_000;
@@ -74,30 +74,27 @@ architecture rtl of dp_noaux_ctrl is
     type seq_t is array (natural range <>) of step_t;
     constant SEQ : seq_t := (
         (R_VIDEO_EN,  0, 10),
+        (R_CTRL1,     0, 0),
         (R_LANES,     LANES, 0),
+        (R_LANEMASK,  16#F#, 0),                   -- testbench'teki deger
         (R_SCRAMBLER, 0, 0),
-        (R_FRAMING,   1, 0),
+        (R_SKEW,      1, 0),
         (R_TRAINING,  1, TPS1_US),                 -- TPS1
         (R_TRAINING,  2, TPS2_US),                 -- TPS2
         (R_TRAINING,  0, 10),
-        -- MSA 0x00C0..0x00EC [UG: aralik], alan SIRASI [TAHMIN]
-        (16#00C0#, H_TOT, 0),                      -- Htotal
-        (16#00C4#, V_TOT, 0),                      -- Vtotal
-        (16#00C8#, H_SYNC + H_BP, 0),              -- Hstart
-        (16#00CC#, V_SYNC + V_BP, 0),              -- Vstart
-        (16#00D0#, H_SYNC, 0),                     -- HSP(bit15, 0 = pozitif) | HSW
-        (16#00D4#, V_SYNC, 0),                     -- VSP | VSW
-        (16#00D8#, H_ACT, 0),                      -- Hwidth
-        (16#00DC#, V_ACT, 0),                      -- Vheight
-        (16#00E0#, 16#20#, 0),                     -- MISC0: asenkron saat, RGB, 8 bit/renk
+        -- MSA: sira ve adresler 2.1.0 testbench'i (0x30..0x3B -> 0xC0..0xEC) [TB]
+        (16#00C0#, MVID, 0),                       -- Mvid (asenkron modda IP ASYNC_MVID_I'yi kullanir)
+        (16#00C4#, NVID, 0),                       -- Nvid (dp_mvid_meter ile ayni)
+        (16#00C8#, H_TOT, 0),                      -- HTotal
+        (16#00CC#, V_TOT, 0),                      -- VTotal
+        (16#00D0#, H_SYNC + H_BP, 0),              -- HStart
+        (16#00D4#, V_SYNC + V_BP, 0),              -- VStart
+        (16#00D8#, H_SYNC, 0),                     -- HSYNC polarite (bit 15, 0 = pozitif) | genislik
+        (16#00DC#, V_SYNC, 0),                     -- VSYNC polarite | genislik
+        (16#00E0#, 16#20#, 0),                     -- MISC0: bit0 = 0 asenkron saat (iki ayri osilator), RGB, 8 bit
         (16#00E4#, 0, 0),                          -- MISC1
-        (16#00E8#, MVID, 0),                       -- Mvid (asenkron modda ASYNC_MVID_I kullanilir)
-        (16#00EC#, NVID, 0),                       -- Nvid
-        -- link zamanlama 0x00F0..0x00FC [UG: adlar]; deger anlamlari [TAHMIN]
-        (16#00F0#, HBL_D, 0),                      -- hblank_dpclk
-        (16#00F4#, (V_TOT - V_ACT) * LINE_D, 0),   -- vblank_dpclk
-        (16#00F8#, LINE_D, 0),                     -- line_dpclk
-        (16#00FC#, TU_W, 0),                       -- tu_fill_words
+        (16#00E8#, H_ACT, 0),                      -- HWidth
+        (16#00EC#, V_ACT, 0),                      -- VHeight
         (R_SCRAMBLER, 1, 0),
         (R_VIDEO_EN,  1, 0)
     );

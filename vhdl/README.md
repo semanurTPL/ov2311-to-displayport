@@ -16,19 +16,27 @@ kilavuzu" dokumani.
   (TPS1 -> TPS2 -> MSA -> video) ile "kor" yayin yapar. Monitor bunu kabul etmeyebilir (kilavuz bolum 8).
 - Kart: DISP0_OUT_H/L, DISP1_OUT_H/L -> DS100BR111 redriver -> koruma -> DP konnektor.
 
-## DisplayPort TX IP surumu: ACIK IS
+## DisplayPort TX IP surumu (2.1.0)
 
-Kod, DisplayPort Tx kilavuzu DS50003523B'ye (IP surumu 2.2.0) gore yazildi. Libero Catalog'daki IP
-2.1.0 ve bu surume uyum HENUZ BITMEDI:
-- 2.1.0'da `hsync_i` girisi var, display_out'taki component'te yok.
-- 2.1.0'da `pixel_val_i` 1 bit, component'te 4 bit.
-- dp_noaux_ctrl register adresleri 2.2.0 kilavuzuna gore. 2.1.0'in tc_videostream.txt dosyasi adresleri
-  0x00, 0x01, ... diye numaraliyor (MSA 0x30-0x3B). PADDR'in bayt mi kelime mi oldugu kesin degil.
-Bunlar 2.1.0 IP'sinin testbench'i incelenince duzeltilecek; o zamana kadar DP tarafi 2.1.0 IP'siyle kullanima hazir degil.
+display_out, Libero Catalog'daki DisplayPort Tx 2.1.0'a gore yazildi. Kaynak: Libero'nun urettigi
+dp_transmitter_C0.v (port listesi) ve DisplayPort_tb.v + tc_videostream.txt (testbench).
+Dogrulananlar:
+- Port adlari, sirasi ve genislikleri (component kucuk harfle, Verilog'daki gibi).
+- `hsync_i`, `vsync_i`, `pixel_val_i` (1 bit): 1'de aktif, testbench'te ters cevrilmeden bagli.
+  hsync her satirda bir darbe, vsync karede bir kisa darbe, pixel_val gecerli 4 piksel boyunca 1.
+- Ilk piksel pixel_data_i'nin en ust bitlerinde (95..72).
+- PADDR bayt adresi: testbench tc_videostream.txt'teki register numarasini x 4 yazar.
+  Register'lar: 0x00 video, 0x04, 0x08 hat sayisi, 0x0C, 0x10 scrambler, 0x14 inter-lane skew,
+  MSA 0xC0 Mvid, 0xC4 Nvid, 0xC8 HTotal, 0xCC VTotal, 0xD0 HStart, 0xD4 VStart, 0xD8 HSW, 0xDC VSW,
+  0xE0 MISC0, 0xE4 MISC1, 0xE8 HWidth, 0xEC VHeight.
 
-DP hat sirasi da kesin degil: kilavuz hat L = DP_LANE_DATA_O[32L+31:32L] diyor, Microchip DP referans
-tasariminda hat 0 en ust dilimde. `LANE_SWAP` generic'i (ov2311_dp_top) iki dilimi yer degistirir:
-false = kilavuz (varsayilan), true = DISP0 ve DISP1 verisi yer degistirir.
+DOGRULANMADI (2.1.0 kilavuzu bekleniyor):
+- 0x0C: testbench 4 hatla 0xF yaziyor; 2 hat icin dogru deger bilinmiyor (kod 0xF yaziyor).
+- 0x04: testbench 0 yaziyor, anlami belgesiz (kod 0 yaziyor).
+- 0x18 training_pattern_mode (kor TPS1/TPS2): yalniz 2.2.0 kilavuzunda var, 2.1.0 testbench'i yazmiyor.
+- DP hat sirasi: testbench hat cikislarini kullanmiyor. 2.2.0 kilavuzu hat L = [32L+31:32L] diyor,
+  Microchip DP referans tasariminda hat 0 en ust dilimde. `LANE_SWAP` generic'i (ov2311_dp_top)
+  iki dilimi yer degistirir: false = kilavuz (varsayilan), true = DISP0 ve DISP1 verisi yer degistirir.
 
 ## Dosyalar (rtl/ - hepsi Libero'ya eklenir)
 | Dosya | Gorev |
@@ -38,6 +46,7 @@ false = kilavuz (varsayilan), true = DISP0 ve DISP1 verisi yer degistirir.
 | i2c_reg_init.vhd | kucuk I2C ayar blogu (islem listesi generic ile). 3 kez kullanilir: iki SN65DPHY440 retimer (0x6C: RSTN birak, ID "DPHY100" oku, 4 register yaz; sensorden once) ve DS100BR111 (0x5B: ID 0x67 oku, 7 register yaz) |
 | sccb_init.vhd, ov2311_init_rom.vhd | XSHUTDOWN, chip ID 0x2311, 158 register (RPi Linux surucusuyle birebir) |
 | csi2_rx_top.vhd | MIPI zinciri: lp_detector, byte_aligner, lane_merger, packet_decoder, ecc, raw10_unpacker, video_cropper, async_fifo, video_out_4ppc |
+| mipi_train_rst.vhd | MIPI_TRAINING_LITE RESET_N_I = CLK_TRAIN_DONE AND rst_n (RX_CLK_G ile senkron). Kamera tarafi tek basina (ov2311_mipi_top) kullanilirken top'a konur |
 | display_out.vhd | dp_transmitter_C0 (Libero IP) + dp_noaux_ctrl + dp_mvid_meter |
 | video_out_2ppc.vhd | yedek (2 piksel/saat), kullanilmiyor |
 
