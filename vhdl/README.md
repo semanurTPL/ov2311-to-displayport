@@ -47,6 +47,7 @@ DOGRULANMADI (2.1.0 kilavuzu bekleniyor):
 | sccb_init.vhd, ov2311_init_rom.vhd | XSHUTDOWN, chip ID 0x2311, 158 register (RPi Linux surucusuyle birebir) |
 | csi2_rx_top.vhd | MIPI zinciri: lp_detector, byte_aligner, lane_merger, packet_decoder, ecc, raw10_unpacker, video_cropper, async_fifo, video_out_4ppc |
 | mipi_train_rst.vhd | MIPI_TRAINING_LITE RESET_N_I = CLK_TRAIN_DONE AND rst_n (RX_CLK_G ile senkron). Kamera tarafi tek basina (ov2311_mipi_top) kullanilirken top'a konur |
+| pll_pd_sync.vhd | PF_CCC PLL_POWERDOWN_N_0 = DEVICE_INIT_DONE, 50 MHz REF_CLK_0 saatiyle senkron birakilmis (Microchip "User Reset Generation Schemes"; CORERESET_PF yerine) |
 | display_out.vhd | dp_transmitter_C0 (Libero IP) + dp_noaux_ctrl + dp_mvid_meter |
 | video_out_2ppc.vhd | yedek (2 piksel/saat), kullanilmiyor |
 
@@ -57,6 +58,7 @@ tb/ yalniz benzetim icin; Libero'ya EKLEME (dp_transmitter_C0_stub.vhd gercek IP
 |---|---|
 | clk_50 | 50 MHz pin (ayni pin PF_CCC REF_CLK_0) |
 | pix_clk / pll_lock | PF_CCC OUT0_FABCLK_0 (27 MHz) / PLL_LOCK_0 |
+| (PF_CCC PLL_POWERDOWN_N_0) | top portu degil: pll_pd_sync.pll_powerdown_n'e baglanir (pll_pd_sync clk <- clk_50, device_init_done <- PF_INIT_MONITOR DEVICE_INIT_DONE) |
 | rst_n | reset butonu (aktif dusuk) |
 | test_en | senin UART blogun (1 = baslat, her 0->1 bastan baslatir) |
 | rx_clk, l0_rxd, l1_rxd | PF_IOD_GENERIC_RX RX_CLK_G, L0_RXD_DATA, L1_RXD_DATA |
