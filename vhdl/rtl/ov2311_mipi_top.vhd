@@ -95,9 +95,10 @@ architecture rtl of ov2311_mipi_top is
     signal v_val : std_logic_vector(3 downto 0);
     signal lk_s : std_logic_vector(1 downto 0) := "00";
     signal sda_i : std_logic;
-    -- SN65DPHY440 islem listesi: ID "DPHY100" (0x00..0x07) karsilastir, REV (0x08) oku, 4 register yaz
+    -- SN65DPHY440 islem listesi: ID "DPHY100 " karsilastir (veri sayfasi Tablo 6-6:
+    -- "Addresses 0x07 - 0x00 = {0x20,0x30,0x30,0x31,0x59,0x48,0x50,0x44}" -> 0x00 = 0x44 'D' ... 0x07 = 0x20), REV (0x08) oku, 4 register yaz
     constant RT_SEQ : std_logic_vector :=
-        x"10020" & x"10130" & x"10230" & x"10331" & x"10459" & x"10548" & x"10650" & x"10744" &
+        x"10044" & x"10150" & x"10248" & x"10359" & x"10431" & x"10530" & x"10630" & x"10720" &
         x"20800" & x"009" & RT_RXEQ & x"00A" & RT_LPHS & x"00B" & RT_HSDB & x"00E" & RT_HSTX & x"F0000";
     signal cam_start : std_logic;
     signal rt1_rst_l, rt1_scl_low, rt1_sda_low, rt1_busy, rt1_done, rt1_ack, rt1_id : std_logic;

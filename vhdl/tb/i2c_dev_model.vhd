@@ -1,7 +1,7 @@
 -- -----------------------------------------------------------------------------
 -- i2c_dev_model: I2C cip benzetim modeli (8 bit register adresi, otomatik artis).
---   DEV = 0: SN65DPHY440 (adres 0x6C). DEVICE_ID 0x00..0x07 = 0x20 0x30 0x30 0x31
---            0x59 0x48 0x50 0x44, DEVICE_REV 0x08 = 0x01. RSTN = 0 iken register'lar
+--   DEV = 0: SN65DPHY440 (adres 0x6C). DEVICE_ID 0x00..0x07 = 0x44 0x50 0x48 0x59
+--            0x31 0x30 0x30 0x20 ("DPHY100 "), DEVICE_REV 0x08 = 0x01. RSTN = 0 iken register'lar
 --            sifirlanir ve hat cevap vermez; ready = RSTN = 1.
 --   DEV = 1: DS100BR111 (adres 0x5B, RSTN yok: rstn = '1' baglayin). 0x51 = 0x67.
 -- -----------------------------------------------------------------------------
@@ -36,7 +36,7 @@ begin
         variable ptr : natural range 0 to 255 := 0;
         impure function rd(a : natural) return std_logic_vector is
             type id_t is array (0 to 8) of std_logic_vector(7 downto 0);
-            constant ID : id_t := (x"20", x"30", x"30", x"31", x"59", x"48", x"50", x"44", x"01");
+            constant ID : id_t := (x"44", x"50", x"48", x"59", x"31", x"30", x"30", x"20", x"01");
         begin
             if DEV = 0 and a <= 8 then return ID(a);
             elsif DEV = 1 and a = 16#51# then return x"67";
