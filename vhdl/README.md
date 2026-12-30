@@ -1,4 +1,4 @@
-# OV2311 -> PolarFire MPF100T -> DisplayPort (test tasarimi, VHDL-2008)
+# OV2311 -> PolarFire MPF100T -> DisplayPort (test tasarimi, VHDL-93 / VHDL-2008)
 
 Amac: kamera ve goruntu yolunu test etmek. UART'tan `test_en` = 1 yapinca
 once iki SN65DPHY440 retimer (ve DS100BR111 redriver), sonra OV2311 ayarlanir, MIPI'den gelen RAW10 goruntu 1280x1024'e kirpilir ve
@@ -38,20 +38,66 @@ DOGRULANMADI (2.1.0 kilavuzu bekleniyor):
   Microchip DP referans tasariminda hat 0 en ust dilimde. `LANE_SWAP` generic'i (ov2311_dp_top)
   iki dilimi yer degistirir: false = kilavuz (varsayilan), true = DISP0 ve DISP1 verisi yer degistirir.
 
+## Kod yapisi (versiyon-7)
+Butun bloklar ayni kurallarla yazildi:
+- Her blokta akis acik bir durum makinesi (FSM) ile ilerler; durum adlari ne yapildigini soyler
+  (STATE_READ_DEVICE_ID, STATE_WRITE_CONFIGURATION ...). Dosya basinda akis sirasi yazilidir.
+- Sinyal, port ve generic adlari anlamlidir (2-3 harfli kisaltma yok). Ust bloklarin dis port adlari
+  HDL Designer baglantilari bozulmasin diye degistirilmedi.
+- Cipe ozgu her sey (register adresleri, degerler, bekleme sureleri) o cipin driver'inin icindedir;
+  ust blok yalniz `enable` / `command_configure` verir ve `busy` / `done` / hata bayraklarini okur.
+- Paket (package) yok; VHDL-93 ile derlenir.
+
+I2C katmanlari (her I2C hattinda bir master):
+
+    cip driver'i (FSM)  ->  i2c_register_access  ->  i2c_master (proje I2C master'i)  ->  SCL/SDA pinleri
+    "0x09'a 0x05 yaz"       register adresi + veri       START, bayt, ACK, STOP,
+                            baytlarini hazirlar           zaman asimi, hat kilitli denetimi
+
+| Hat | Cipler | Hiz |
+|---|---|---|
+| cam_scl / cam_sda | retimer 1 (0x6C), sonra OV2311 (0x60) - sirayla ayni master | 100 kHz (retimer siniri; retimer yoksa SCCB_HZ) |
+| rt2_scl / rt2_sda | retimer 2 (0x6C) | 100 kHz |
+| eq_scl / eq_sda | DS100BR111 (0x5B) | 100 kHz |
+
+Acilis sirasi (ov2311_mipi_top, BRINGUP_* durumlari): test_en = 0 -> BRINGUP_DISABLED (sensor kapali,
+retimer'lar resette) -> test_en = 1 -> CONFIGURE_RETIMERS / WAIT_RETIMERS (iki retimer ayni anda) ->
+CONFIGURE_SENSOR / WAIT_SENSOR -> RUNNING. test_en her 0 olunca her sey bastan baslar.
+Bir cip cevap vermese de sira durmaz; hata durum bitlerinde kalir.
+
 ## Dosyalar (rtl/ - hepsi Libero'ya eklenir)
 | Dosya | Gorev |
 |---|---|
-| ov2311_dp_top.vhd | EN UST BLOK: ov2311_mipi_top + display_out |
-| ov2311_mipi_top.vhd | test_en, sensor ayari, MIPI alici, kirpma, FIFO, zamanlama, LED, sayaclar |
-| i2c_reg_init.vhd | kucuk I2C ayar blogu (islem listesi generic ile). 3 kez kullanilir: iki SN65DPHY440 retimer (0x6C: RSTN birak, ID "DPHY100" oku, 4 register yaz; sensorden once) ve DS100BR111 (0x5B: ID 0x67 oku, 7 register yaz) |
-| sccb_init.vhd, ov2311_init_rom.vhd | XSHUTDOWN, chip ID 0x2311, 158 register (RPi Linux surucusuyle birebir) |
-| csi2_rx_top.vhd | MIPI zinciri: lp_detector, byte_aligner, lane_merger, packet_decoder, ecc, raw10_unpacker, video_cropper, async_fifo, video_out_4ppc |
-| mipi_train_rst.vhd | MIPI_TRAINING_LITE RESET_N_I = CLK_TRAIN_DONE AND rst_n (RX_CLK_G ile senkron). Kamera tarafi tek basina (ov2311_mipi_top) kullanilirken top'a konur |
-| pll_pd_sync.vhd | PF_CCC PLL_POWERDOWN_N_0 = DEVICE_INIT_DONE, 50 MHz REF_CLK_0 saatiyle senkron birakilmis (Microchip "User Reset Generation Schemes"; CORERESET_PF yerine) |
+| ov2311_dp_top.vhd | EN UST BLOK: ov2311_mipi_top + display_out + DS100BR111 ayari |
+| ov2311_mipi_top.vhd | test_en, acilis FSM'i, retimer ve sensor ayari, MIPI alici, LED, sayaclar |
+| i2c_master.vhd | projenin I2C master'i (degistirilmeden kullanildi) |
+| i2c_register_access.vhd | "register yaz / oku" istegini i2c_master komutuna cevirir (8 veya 16 bit register adresi) |
+| sn65dphy440_driver.vhd | SN65DPHY440 retimer: RSTN, 1 ms bekle, DEVICE_ID 0x00-0x07 ("DPHY100 "), DEVICE_REV 0x08, 0x09/0x0A/0x0B/0x0E yaz, 0x09 geri oku |
+| ov2311_driver.vhd, ov2311_init_rom.vhd | OV2311: XSHUTDOWN, 10 ms bekle, 158 register listesi (RPi Linux surucusuyle birebir), chip ID 0x300A/0x300B = 0x2311 |
+| ds100br111_driver.vhd | DS100BR111: 0x51 = 0x67 kontrol, 0x06 = 0x18 (register yazma izni), EQ / de-emphasis / VOD |
+| reset_synchronizer.vhd, signal_synchronizer.vhd | saat alanlari arasi reset ve tek bit gecisi |
+| csi2_rx_top.vhd | MIPI zinciri: csi2_lp_detector, csi2_byte_aligner, csi2_lane_merger, csi2_packet_decoder, csi2_ecc, raw10_unpacker, video_cropper, async_fifo, video_out_4ppc |
+| mipi_train_rst.vhd | MIPI_TRAINING_LITE RESET_N_I = CLK_TRAIN_DONE AND rst_n (RX_CLK_G ile senkron) |
+| pll_pd_sync.vhd | PF_CCC PLL_POWERDOWN_N_0 = DEVICE_INIT_DONE, 50 MHz ile senkron |
 | display_out.vhd | dp_transmitter_C0 (Libero IP) + dp_noaux_ctrl + dp_mvid_meter |
-| video_out_2ppc.vhd | yedek (2 piksel/saat), kullanilmiyor |
+
+Kaldirilanlar: i2c_reg_init.vhd, sccb_init.vhd (yerlerine driver'lar), video_out_2ppc.vhd (kullanilmiyordu).
 
 tb/ yalniz benzetim icin; Libero'ya EKLEME (dp_transmitter_C0_stub.vhd gercek IP ile ayni adi tasir).
+
+## Durum bitleri (UART)
+| Cikis | Bitler |
+|---|---|
+| stat_rt1 / stat_rt2 | 15..8 DEVICE_REV, 7 = 0, 6 verify_error (0x09 geri okunan deger yazilanla ayni degil), 5..4 ilk I2C hata kodu, 3 id_error, 2 i2c_error, 1 busy, 0 done |
+| stat_eq | 15..8 register 0x51 (0x67 beklenir), 7..6 = 0, 5..4 ilk I2C hata kodu, 3 id_error, 2 i2c_error, 1 busy, 0 done |
+| stat_flags | 7 test_en, 6 ekran kilitli, 5 merger_overflow, 4 fifo_overflow, 3 sensor id_error, 2 sensor i2c_error, 1 sensor busy, 0 sensor done |
+| stat_chip_id | sensorden okunan 0x300A/0x300B |
+
+I2C hata kodu: 00 hata yok, 01 cevap yok (NACK), 10 zaman asimi (ornegin SCL yukari cikmiyor),
+11 hat kilitli (SDA 0'da kaliyor). Basarisiz okuma 0xFF dondurur. Zaman asimi / hat kilitli
+gorulunce o cipin listesi birakilir (kalan islemler de basarisiz olacagi icin); sira digerine gecer.
+Ornek degerler: 0101 = retimer saglam (REV 0x01 benzetim modeli; kartta REV 0x02 okundu),
+FF1D = cip hic cevap vermiyor, stat_eq 6701 = DS100BR111 saglam.
 
 ## Ust blok portlari (ov2311_dp_top)
 | Port | Baglanti |
@@ -81,7 +127,7 @@ tb/ yalniz benzetim icin; Libero'ya EKLEME (dp_transmitter_C0_stub.vhd gercek IP
 | stat_* | UART'a durum: chip_id, frames, crc_err, ecc_err, ecc_fix, sync_err, underflow, rt1, rt2, eq, flags |
 
 Generic: BIT_REVERSE (IOD bit sirasi ters ise true), TEST_PATTERN (sensorun kendi deseni),
-CLK_HZ (50000000), SCCB_HZ (100000), SIM_DIV (1, dokunma), RETIMER_EN (true), RT_RXEQ/RT_LPHS/RT_HSDB/RT_HSTX (retimer
+CLK_HZ (50000000), SCCB_HZ (100000; yalniz RETIMER_EN = false iken), I2C_TIMEOUT_US (25000), SIM_DIV (1, dokunma), RETIMER_EN (true), RT_RXEQ/RT_LPHS/RT_HSDB/RT_HSTX (retimer
 register'lari), REDRIVER_EN (true), EQ_ADDR (0x5B), EQ_BOOST (0x01), EQ_DEM (010 = -3.5 dB),
 EQ_VOD (011 = 1000 mVpp).
 
@@ -95,10 +141,30 @@ ayirir. Libero'da Derive Constraints'ten sonra ekle, saat adlarini gercek adlarl
 Kod VHDL-2008 ve VHDL-93 ile derlenir; GHDL sentezinden hatasiz gecer.
 
 ## Testler (GHDL)
-    sh run_tests.sh          # hizli (~1 dk)
-    sh run_tests.sh full     # + tam boyut 1600x1300 -> 1280x1024@60 (~5 dk)
-    sh run_tests.sh system   # + tum sistem: test_en, SCCB, MIPI, DP dizisi, test_en 0/1 (~8 dk)
-    sh run_tests.sh all      # hepsi (+ DS100BR111 cevap vermezken sistem testi)
+    sh run_tests.sh          # TUM testler tek komutla (~45 dk), sonda ozet; bir test gecmezse cikis kodu 1
+    sh run_tests.sh quick    # uzun sistem testleri haric (~1.5 dk)
+
+| Test | Ne denetlenir |
+|---|---|
+| vhdl93 | tum RTL --std=93c ile derlenir, ov2311_dp_top elaborasyonu |
+| synth | ghdl --synth: ov2311_mipi_top, dp_noaux_ctrl, dp_mvid_meter, ds100br111_driver, mipi_train_rst, pll_pd_sync |
+| ecc_crc, mipi_train_rst, pll_pd_sync | blok testleri |
+| bringup_0 | normal acilis; test_en ayarin ortasinda kapatilip acilir, bitince bir kez daha; sensore 158 register listedeki sirayla ve dogru degerle yazilir; MIPI saati yokken takilma olmaz |
+| bringup_1 | kamera cevap vermiyor: sensor i2c_error + id_error, chip ID FFFF, retimer'lar etkilenmez |
+| bringup_2 | retimer 1 ve kamera cevap vermiyor (kartta gorulen durum): stat_rt1 = FF1D, retimer 2 saglam |
+| bringup_3 | kamera hattinda SDA hep 0: hata kodu 10/11, sira takilmadan biter, retimer 2 etkilenmez |
+| bringup_4 | kamera hattinda SCL hep 0: ayni |
+| bringup_5 | retimer 2 cevap vermiyor: stat_rt2 = FF1D, sensor yine ayarlanir |
+| csi2_basic, csi2_dphy | CSI-2 alici: ECC/CRC hatali paketler, LP gecisleri, standart D-PHY sureleri, kirpma, FIFO |
+| csi2_full | tam boyut 1600x1300 -> 1280x1024@60 |
+| system | tum sistem (ov2311_dp_top): 2 retimer + OV2311 + DS100BR111 ayari, MIPI, DP dizisi, her piksel karsilastirilir, test_en 0/1 |
+| system_no_eq | DS100BR111 cevap vermiyor: stat_eq = FF1D, goruntu yolu yine calisir |
+| system_swap | LANE_SWAP = true |
+
+Benzetimin GOSTEREMEDIGI (kartta olculmeli): pin atamasi ve I/O standardi, gerilim seviyeleri,
+pull-up degerleri ve SCL/SDA kenar sureleri, gercek cipin davranisi (modeller veri sayfasina gore
+yazildi), MIPI hatlarinin gercek zamanlamasi / IOD egitimi, transceiver ve monitorun AUX'suz
+yayini kabul edip etmedigi, Libero zamanlama analizi.
 
 ## Kartta dogrulanacaklar (kisa)
 1. AUX'suz yayini monitorun kabul edip etmedigi.

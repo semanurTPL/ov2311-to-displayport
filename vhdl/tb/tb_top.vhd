@@ -7,7 +7,7 @@
 --   - kare 1'de kirpma icindeki bir satir basliginda tek bit hata (ECC duzeltmeli),
 --     kare 2'de kirpma disindaki bir satirda payload hatasi (CRC hatasi sayilmali)
 -- Varsayilan kucuk boyut: sensor 64x40, kirpma 48x24, ekran 80x26 aktif.
--- PPC = 4 (DP TX arayuzu, varsayilan) veya 2 (even/odd); H degerleri saat cinsinden.
+-- Cikis 4 piksel/saat (DP TX arayuzu); H degerleri saat cinsinden.
 -- Kamera karesi ekrandan CAM_EXTRA rx saati uzun.
 -- -----------------------------------------------------------------------------
 library ieee;
@@ -19,7 +19,6 @@ entity tb_top is
     generic (
         SW : natural := 64; SH : natural := 40;                              -- sensor
         XOG : natural := 2; WG : natural := 12; YO : natural := 8; CH : natural := 24;   -- kirpma
-        PPC : natural := 4;
         H_ACT : natural := 20; H_FP : natural := 2; H_SYNC : natural := 2; H_BP : natural := 8;
         V_ACT : natural := 26; V_FP : natural := 2; V_SYNC : natural := 2; V_BP : natural := 2;
         IMGX : natural := 4; IMGY : natural := 1;
@@ -63,7 +62,7 @@ architecture sim of tb_top is
     signal l0_rxd, l1_rxd : std_logic_vector(7 downto 0) := (others => '0');
     signal l0p, l0n, l1p, l1n : std_logic := '1';
     signal hs, vs, de : std_logic;
-    signal ep, op : std_logic_vector(23 downto 0);
+    constant PPC : natural := 4;   -- DP TX IP 4 piksel/saat
     signal p4 : std_logic_vector(95 downto 0);
     signal pval4 : std_logic_vector(3 downto 0);
     signal dvs : std_logic;
@@ -90,18 +89,18 @@ begin
     pix_clk <= not pix_clk after PIX_HALF_PS * 1 ps;
 
     dut : entity work.csi2_rx_top
-        generic map (OUT_PPC => PPC, X_OFF_G => XOG, W_G => WG, Y_OFF => YO, CROP_H => CH,
-                     H_ACT => H_ACT, H_FP => H_FP, H_SYNC => H_SYNC, H_BP => H_BP,
-                     V_ACT => V_ACT, V_FP => V_FP, V_SYNC => V_SYNC, V_BP => V_BP,
-                     IMG_X => IMGX, IMG_Y => IMGY, FIFO_A => FIFO_A, START_LEVEL => 16)
-        port map (rx_clk => rx_clk, rx_rst => rx_rst, l0_rxd => l0_rxd, l1_rxd => l1_rxd,
-                  l0_lp_n => l0n, l1_lp_n => l1n,
-                  pix_clk => pix_clk, pix_rst => pix_rst,
-                  hsync => hs, vsync => vs, de => de, even_pix => ep, odd_pix => op,
-                  dp_pixel_data => p4, dp_pixel_val => pval4, dp_vsync => dvs,
-                  cnt_ecc_corrected => c_eccc, cnt_ecc_error => c_ecce, cnt_crc_error => c_crc,
-                  cnt_frames => c_fr, cnt_sync_error => c_se, fifo_overflow => fovf, merger_overflow => movf,
-                  out_locked => lck, cnt_resync => c_rs, cnt_underflow => c_uf, cnt_hold_lines => c_hold);
+        generic map (CROP_X_OFFSET_GROUPS => XOG, CROP_WIDTH_GROUPS => WG, CROP_Y_OFFSET_LINES => YO, CROP_HEIGHT_LINES => CH,
+                     H_ACTIVE => H_ACT, H_FRONT_PORCH => H_FP, H_SYNC => H_SYNC, H_BACK_PORCH => H_BP,
+                     V_ACTIVE => V_ACT, V_FRONT_PORCH => V_FP, V_SYNC => V_SYNC, V_BACK_PORCH => V_BP,
+                     IMAGE_X => IMGX, IMAGE_Y => IMGY, FIFO_ADDRESS_WIDTH => FIFO_A, START_LEVEL => 16)
+        port map (rx_clk => rx_clk, rx_reset => rx_rst, lane0_byte => l0_rxd, lane1_byte => l1_rxd,
+                  lane0_lp_n => l0n, lane1_lp_n => l1n,
+                  pix_clk => pix_clk, pix_reset => pix_rst,
+                  hsync => hs, vsync => vs, data_enable => de,
+                  dp_pixel_data => p4, dp_pixel_valid => pval4, dp_vsync_pulse => dvs,
+                  count_ecc_corrected => c_eccc, count_ecc_uncorrectable => c_ecce, count_crc_error => c_crc,
+                  count_frames => c_fr, count_sync_error => c_se, fifo_overflow => fovf, merger_overflow => movf,
+                  display_locked => lck, count_resync => c_rs, count_underflow => c_uf, count_hold_lines => c_hold);
 
     -- ------------------------- kamera modeli -------------------------
     camera : process
@@ -262,11 +261,7 @@ begin
     begin
         if rising_edge(pix_clk) then
             -- o saatin pikselleri (soldan saga)
-            if PPC = 4 then
-                for k in 0 to 3 loop g(k) := p4(95 - 24 * k downto 72 - 24 * k); end loop;
-            else
-                g(0) := ep; g(1) := op; g(2) := (others => '0'); g(3) := (others => '0');
-            end if;
+            for k in 0 to 3 loop g(k) := p4(95 - 24 * k downto 72 - 24 * k); end loop;
             if PPC = 4 then
                 assert (pval4 = "1111" and de = '1') or (pval4 = "0000" and de = '0')
                     report "TB HATA: dp_pixel_val de ile uyumsuz" severity error;

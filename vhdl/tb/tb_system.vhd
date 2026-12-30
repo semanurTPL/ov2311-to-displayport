@@ -73,9 +73,9 @@ architecture sim of tb_system is
     begin return v(8 * a + 7 downto 8 * a); end function;
     function rt_ok(v : std_logic_vector(2047 downto 0)) return boolean is
     begin return rg(v, 9) = x"05" and rg(v, 10) = x"00" and rg(v, 11) = x"00" and rg(v, 14) = x"10"; end function;
-    -- SCCB slave
-    signal s_low, streaming : std_logic := '0';
-    signal nwrites : natural := 0;
+    -- OV2311 SCCB modeli
+    signal streaming : std_logic := '0';
+    signal nwrites, sensor_mismatches : natural := 0;
     -- denetleyici
     signal mism, checked, cam_frames : natural := 0;
 
@@ -89,7 +89,6 @@ begin
     pix_clk <= not pix_clk after 18519 ps;
     dpclk   <= not dpclk after 7407 ps;
     scl <= 'H'; sda <= 'H';                          -- kart pull-up'lari
-    sda <= '0' when s_low = '1' else 'Z';
     rscl <= 'H'; rsda <= 'H'; rt1_rstn <= 'H'; rt2_rstn <= 'H';   -- pull-up'lar (RSTN ic pull-up)
     escl <= 'H'; esda <= 'H';
     -- LANE_SWAP testinde DP modeli hatlari geri cevirir (dogru calisirsa goruntu yine eslesir)
@@ -110,7 +109,7 @@ begin
     g_noeq : if EQ_ABSENT generate eq_nw <= 0; rge <= (others => '0'); end generate;
 
     dut : entity work.ov2311_dp_top
-        generic map (SCCB_HZ => 400_000, SIM_DIV => 10, LANE_SWAP => LANE_SWAP)
+        generic map (SIM_DIV => 10, LANE_SWAP => LANE_SWAP)
         port map (clk_50 => clk_50, pix_clk => pix_clk, pll_lock => '1', rst_n => rst_n, test_en => test_en,
                   rx_clk => rx_clk, l0_rxd => l0_rxd, l1_rxd => l1_rxd, train_done0 => '1', train_done1 => '1', train_rst_n => trn,
                   l0_lp_n => l0n, l1_lp_n => l1n,
@@ -124,51 +123,11 @@ begin
                   stat_chip_id => st_id, stat_frames => st_fr, stat_crc_err => st_crc, stat_ecc_err => st_ecc,
                   stat_ecc_fix => st_fix, stat_sync_err => st_sync, stat_underflow => st_uf, stat_flags => st_flags);
 
-    -- ------------------------- OV2311 SCCB slave -------------------------
-    slave : process
-        variable in_tx, rw, addr_ok : boolean := false;
-        variable nbit, nbyte, nw : natural := 0;
-        variable shr : std_logic_vector(7 downto 0) := (others => '0');
-        variable ptr : unsigned(15 downto 0) := (others => '0');
-        impure function rd(a : unsigned(15 downto 0)) return std_logic_vector is
-        begin
-            if a = x"300A" then return x"23"; elsif a = x"300B" then return x"11"; else return x"00"; end if;
-        end function;
-    begin
-        wait on scl, sda, cam_rst_n;
-        if cam_rst_n /= '1' then
-            streaming <= '0'; in_tx := false; s_low <= '0';     -- XSHUTDOWN: sensor kapali
-        elsif sda'event and to_x01(sda) = '0' and to_x01(scl) = '1' then
-            in_tx := true; nbit := 0; nbyte := 0;
-        elsif sda'event and to_x01(sda) = '1' and to_x01(scl) = '1' then
-            in_tx := false;
-        elsif scl'event and to_x01(scl) = '1' and in_tx then
-            if nbit < 8 and not (nbyte > 0 and rw) then shr := shr(6 downto 0) & to_x01(sda); end if;
-            nbit := nbit + 1;
-        elsif scl'event and to_x01(scl) = '0' and in_tx then
-            if nbit = 8 then
-                if nbyte = 0 then
-                    rw := shr(0) = '1'; addr_ok := shr(7 downto 1) = "1100000";
-                elsif not rw and addr_ok then
-                    if nbyte = 1 then ptr(15 downto 8) := unsigned(shr);
-                    elsif nbyte = 2 then ptr(7 downto 0) := unsigned(shr);
-                    else
-                        nw := nw + 1; nwrites <= nw;
-                        if ptr = x"0100" then streaming <= shr(0); end if;
-                        ptr := ptr + 1;
-                    end if;
-                end if;
-                nbyte := nbyte + 1;
-                if not (rw and nbyte > 1) and addr_ok then s_low <= '1' after 300 ns; else s_low <= '0' after 300 ns; end if;
-            elsif nbit = 9 then
-                nbit := 0;
-                if rw and nbyte = 1 and addr_ok then shr := rd(ptr); s_low <= not shr(7) after 300 ns;    -- okuma: ilk bit
-                else s_low <= '0' after 300 ns; end if;
-            elsif rw and nbyte >= 1 and nbit < 8 and addr_ok then
-                s_low <= not shr(7 - nbit) after 300 ns;
-            end if;
-        end if;
-    end process;
+    -- ------------------------- OV2311 SCCB modeli -------------------------
+    -- (her yazmayi ov2311_init_rom listesiyle karsilastirir)
+    sensor_bus : entity work.ov2311_sccb_model
+        port map (scl => scl, sda => sda, shutdown_n => cam_rst_n,
+                  write_count => nwrites, mismatch_count => sensor_mismatches, streaming => streaming);
 
     -- ------------------------- OV2311 MIPI verici -------------------------
     camera : process
@@ -318,10 +277,10 @@ begin
 
     -- ------------------------- ekran cikisi denetleyici -------------------------
     checker : process(pix_clk)
-        alias pix is <<signal .tb_system.dut.pix : std_logic_vector(95 downto 0)>>;
-        alias de  is <<signal .tb_system.dut.de  : std_logic>>;
-        alias vs  is <<signal .tb_system.dut.vs  : std_logic>>;
-        alias lk  is <<signal .tb_system.dut.u_cam.olock : std_logic>>;
+        alias pix is <<signal .tb_system.dut.video_pixels : std_logic_vector(95 downto 0)>>;
+        alias de  is <<signal .tb_system.dut.video_data_enable : std_logic>>;
+        alias vs  is <<signal .tb_system.dut.video_vsync : std_logic>>;
+        alias lk  is <<signal .tb_system.dut.camera_side.display_locked : std_logic>>;
         variable px, ln, cur_f, nimg : integer := 0;
         variable de_d, vs_d : std_logic := '0';
         variable m, c : natural := 0;
@@ -370,17 +329,17 @@ begin
 
     -- ------------------------- senaryo -------------------------
     stim : process
-        alias seq_ok is <<signal .tb_system.dut.u_disp.u_dptx.seq_ok : boolean>>;
-        alias good   is <<signal .tb_system.dut.u_disp.u_dptx.good_frames : natural>>;
-        alias bad    is <<signal .tb_system.dut.u_disp.u_dptx.bad_frames : natural>>;
-        alias tps1   is <<signal .tb_system.dut.u_disp.u_dptx.tps1_ns : natural>>;
-        alias tps2   is <<signal .tb_system.dut.u_disp.u_dptx.tps2_ns : natural>>;
-        alias htot   is <<signal .tb_system.dut.u_disp.u_dptx.msa_htotal : natural>>;
-        alias vtot   is <<signal .tb_system.dut.u_disp.u_dptx.msa_vtotal : natural>>;
-        alias hw     is <<signal .tb_system.dut.u_disp.u_dptx.msa_hwidth : natural>>;
-        alias vh     is <<signal .tb_system.dut.u_disp.u_dptx.msa_vheight : natural>>;
-        alias lanes  is <<signal .tb_system.dut.u_disp.u_dptx.lanes : natural>>;
-        alias mvid   is <<signal .tb_system.dut.u_disp.u_dptx.mvid : natural>>;
+        alias seq_ok is <<signal .tb_system.dut.display_side.transmitter.seq_ok : boolean>>;
+        alias good   is <<signal .tb_system.dut.display_side.transmitter.good_frames : natural>>;
+        alias bad    is <<signal .tb_system.dut.display_side.transmitter.bad_frames : natural>>;
+        alias tps1   is <<signal .tb_system.dut.display_side.transmitter.tps1_ns : natural>>;
+        alias tps2   is <<signal .tb_system.dut.display_side.transmitter.tps2_ns : natural>>;
+        alias htot   is <<signal .tb_system.dut.display_side.transmitter.msa_htotal : natural>>;
+        alias vtot   is <<signal .tb_system.dut.display_side.transmitter.msa_vtotal : natural>>;
+        alias hw     is <<signal .tb_system.dut.display_side.transmitter.msa_hwidth : natural>>;
+        alias vh     is <<signal .tb_system.dut.display_side.transmitter.msa_vheight : natural>>;
+        alias lanes  is <<signal .tb_system.dut.display_side.transmitter.lanes : natural>>;
+        alias mvid   is <<signal .tb_system.dut.display_side.transmitter.mvid : natural>>;
         variable e : natural := 0;
         variable c0, g0, b0 : natural;
         procedure chk(cond : boolean; msg : string) is
@@ -398,14 +357,14 @@ begin
 
         report "== test_en = 1";
         test_en <= '1';
-        wait until led_init = '1' for 80 ms;
+        wait until led_init = '1' for 300 ms;
         report "sensor ayari bitti: " & time'image(now) & ", chip ID " & to_hstring(st_id) & ", bayraklar " & to_string(st_flags);
         chk(led_init = '1' and led_err = '0', "sensor ayarlandi, hata yok");
-        chk(st_rt1(3 downto 0) = "0001" and st_rt1(15 downto 8) = x"01", "retimer 1 (kamera hatti): ID 'DPHY100', hata yok, REV 0x01 (" & to_hstring(st_rt1) & ")");
-        chk(st_rt2(3 downto 0) = "0001" and st_rt2(15 downto 8) = x"01", "retimer 2 (kendi hatti): ID 'DPHY100', hata yok, REV 0x01 (" & to_hstring(st_rt2) & ")");
+        chk(st_rt1 = x"0101", "retimer 1 (kamera hatti): ID 'DPHY100', hata yok, REV 0x01 (" & to_hstring(st_rt1) & ")");
+        chk(st_rt2 = x"0101", "retimer 2 (kendi hatti): ID 'DPHY100', hata yok, REV 0x01 (" & to_hstring(st_rt2) & ")");
         chk(rt1_nw = 4 and rt_ok(rg1) and rt2_nw = 4 and rt_ok(rg2), "iki retimer'a 4'er register yazildi (0x09=05, 0x0A=00, 0x0B=00, 0x0E=10)");
         if EQ_ABSENT then
-            chk(st_eq(2) = '1' and st_eq(0) = '1', "DS100BR111 yok: stat_eq ACK hatasi gosteriyor (" & to_hstring(st_eq) & "), goruntu yolu devam ediyor");
+            chk(st_eq = x"FF1D", "DS100BR111 yok: stat_eq = FF1D (cevap yok, kimlik hatasi, I2C hatasi, done) (" & to_hstring(st_eq) & "), goruntu yolu devam ediyor");
         else
             chk(st_eq = x"6701", "DS100BR111: 0x51 = 0x67 okundu, hata yok (" & to_hstring(st_eq) & ")");
             chk(eq_nw = 7 and rg(rge, 6) = x"18" and rg(rge, 15) = x"01" and rg(rge, 22) = x"01" and rg(rge, 17) = x"82"
@@ -413,7 +372,7 @@ begin
                 "DS100BR111: 7 register yazildi (0x06=18, EQ 0x0F/0x16=01, DEM 0x11/0x18=82, VOD 0x23=0C 0x2D=AD)");
         end if;
         chk(st_id = x"2311", "chip ID 0x2311 okundu");
-        chk(nwrites = 158, "158 register yazildi (" & integer'image(nwrites) & ")");
+        chk(nwrites = 158 and sensor_mismatches = 0, "158 register listedeki sirayla ve dogru degerle yazildi (" & integer'image(nwrites) & " yazma, " & integer'image(sensor_mismatches) & " uyusmazlik)");
         chk(streaming = '1', "sensor akisa gecti");
         chk(seq_ok and led_dp = '1', "DP dizisi: hat sayisi -> TPS1 -> TPS2 -> MSA -> scrambler -> video");
         chk(lanes = 2 and htot = 1688 and vtot = 1066 and hw = 1280 and vh = 1024, "DP: 2 hat, MSA 1688x1066 / 1280x1024");
@@ -436,8 +395,8 @@ begin
 
         report "== test_en = 1 (tekrar)";
         wait for 1 ms; test_en <= '1';
-        wait until led_init = '1' for 80 ms;
-        chk(led_init = '1' and st_id = x"2311" and streaming = '1' and st_rt1(3 downto 0) = "0001" and rt1_nw = 4 and st_rt2(3 downto 0) = "0001" and rt2_nw = 4, "iki retimer ve sensor tekrar ayarlandi");
+        wait until led_init = '1' for 300 ms;
+        chk(led_init = '1' and st_id = x"2311" and streaming = '1' and st_rt1 = x"0101" and rt1_nw = 4 and st_rt2 = x"0101" and rt2_nw = 4 and sensor_mismatches = 0, "iki retimer ve sensor tekrar ayarlandi");
         chk(seq_ok and led_dp = '1', "DP dizisi tekrar calisti");
         c0 := checked;
         wait until checked >= c0 + 1 for 100 ms;

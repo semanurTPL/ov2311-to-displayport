@@ -19,15 +19,15 @@ entity pll_pd_sync is
 end entity;
 
 architecture rtl of pll_pd_sync is
-    signal pd_s : std_logic_vector(1 downto 0) := "00";
+    signal powerdown_release_chain : std_logic_vector(1 downto 0) := "00";
 begin
     process(clk, device_init_done)
     begin
         if device_init_done = '0' then
-            pd_s <= "00";
+            powerdown_release_chain <= "00";
         elsif rising_edge(clk) then
-            pd_s <= pd_s(0) & '1';
+            powerdown_release_chain <= powerdown_release_chain(0) & '1';
         end if;
     end process;
-    pll_powerdown_n <= pd_s(1);
+    pll_powerdown_n <= powerdown_release_chain(1);
 end architecture;

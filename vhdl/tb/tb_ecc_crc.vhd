@@ -40,7 +40,7 @@ architecture sim of tb_ecc_crc is
     constant V2 : bytes_t := (x"FF",x"00",x"00",x"00",x"1E",x"F0",x"1E",x"C7",x"4F",x"82",x"78",x"C5",
                               x"82",x"E0",x"8C",x"70",x"D2",x"3C",x"78",x"E9",x"FF",x"00",x"00",x"01");
 begin
-    dut : entity work.csi2_ecc port map (data_in => d, ecc_in => e, data_out => dfix, corrected => corr, uncorrectable => bad);
+    dut : entity work.csi2_ecc port map (header_in => d, ecc_in => e, header_out => dfix, corrected => corr, uncorrectable => bad);
 
     process
         variable errs : natural := 0;

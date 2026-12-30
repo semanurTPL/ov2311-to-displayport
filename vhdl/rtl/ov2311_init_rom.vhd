@@ -1,6 +1,6 @@
 -- -----------------------------------------------------------------------------
 -- ov2311_init_rom
--- OV2311 acilis register listesi (sccb_init bu ROM'u sirayla okur).
+-- OV2311 acilis register listesi (ov2311_driver bu ROM'u sirayla okur).
 -- Kaynak: Raspberry Pi Linux surucusu drivers/media/i2c/ov2311.c (GPL-2.0):
 -- ortak liste + 1600x1300 + RAW10 ayarlari + surucunun yayin oncesi yazdigi
 -- varsayilan kontroller (pozlama, kazanc, cevirme, test deseni). Surucuden tek
@@ -14,14 +14,14 @@ use ieee.numeric_std.all;
 
 entity ov2311_init_rom is
     port (
-        idx  : in  unsigned(7 downto 0);
-        word : out std_logic_vector(25 downto 0)
+        entry_index : in  unsigned(7 downto 0);
+        entry_word  : out std_logic_vector(25 downto 0)
     );
 end entity;
 
 architecture rtl of ov2311_init_rom is
-    type rom_t is array (0 to 255) of std_logic_vector(25 downto 0);
-    constant ROM : rom_t := (
+    type register_list_type is array (0 to 255) of std_logic_vector(25 downto 0);
+    constant REGISTER_LIST : register_list_type := (
           0 => "10" & x"300A" & x"23",   -- chip id ust bayt = 0x23
           1 => "10" & x"300B" & x"11",   -- chip id alt bayt = 0x11
           2 => "00" & x"0103" & x"01",
@@ -179,12 +179,12 @@ architecture rtl of ov2311_init_rom is
         154 => "00" & x"3509" & x"00",
         155 => "00" & x"3820" & x"00",   -- dikey cevirme yok
         156 => "00" & x"3821" & x"00",   -- yatay cevirme yok
-        157 => "00" & x"5E00" & x"00",   -- test deseni kapali (sccb_init TEST_PATTERN generic ile 0x80 yapilir)
+        157 => "00" & x"5E00" & x"00",   -- test deseni kapali (ov2311_driver TEST_PATTERN generic ile 0x80 yapilir)
         158 => "00" & x"380E" & x"05",   -- VTS = 0x05C4 = 1476 (kamera ekrandan biraz yavas, bkz. README)
         159 => "00" & x"380F" & x"C4",
         160 => "00" & x"0100" & x"01",   -- streaming on
         others => "11" & x"0000" & x"00"   -- liste sonu (161 ve sonrasi)
     );
 begin
-    word <= ROM(to_integer(idx));
+    entry_word <= REGISTER_LIST(to_integer(entry_index));
 end architecture;

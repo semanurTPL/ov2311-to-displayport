@@ -1,11 +1,15 @@
 -- -----------------------------------------------------------------------------
--- csi2_packet_decoder (2 hat, 16 bit/saat)
+-- csi2_packet_decoder (2 hat, saatte 16 bit)
 -- Hat birlestiriciden gelen kelimelerden CSI-2 paketlerini cikarir.
---   BASLIK (2 kelime) -> ECC kontrol/duzelt
---   kisa paket : FS/FE (CFG_VC icin)
---   uzun paket : WC bayt payload (CFG_DT ve CFG_VC eslesirse disari verilir),
---                ardindan 2 bayt CRC kontrolu
--- Kisit: WC cift olmali (OV2311 RAW10 satiri = 2000). Tek WC'li paketler atlanir.
+--   Baslik (2 kelime): DI, WC dusuk, WC yuksek, ECC -> ECC kontrol / duzeltme
+--   Kisa paket (DT <= 0x0F): Frame Start / Frame End (VIRTUAL_CHANNEL icin)
+--   Uzun paket: WC bayt veri (DATA_TYPE ve VIRTUAL_CHANNEL eslesirse disari verilir),
+--               ardindan 2 bayt CRC kontrolu
+-- Kisit: WC cift olmali (OV2311 RAW10 satiri = 2000 bayt). Tek WC'li paket atlanir.
+--
+-- Akis (FSM), her paket icin:
+--   STATE_HEADER_FIRST_WORD -> STATE_HEADER_SECOND_WORD -> (uzun paket) STATE_PAYLOAD
+--   -> STATE_CRC -> STATE_WAIT_PACKET_END ; packet_end gelince basa
 -- -----------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -13,133 +17,185 @@ use ieee.numeric_std.all;
 
 entity csi2_packet_decoder is
     generic (
-        CFG_DT : std_logic_vector(5 downto 0) := "101011";   -- 0x2B RAW10
-        CFG_VC : std_logic_vector(1 downto 0) := "00"
+        DATA_TYPE       : std_logic_vector(5 downto 0) := "101011";   -- 0x2B RAW10
+        VIRTUAL_CHANNEL : std_logic_vector(1 downto 0) := "00"
     );
     port (
-        clk               : in  std_logic;
-        rst               : in  std_logic;
-        din               : in  std_logic_vector(15 downto 0);
-        din_valid         : in  std_logic;
-        pkt_end           : in  std_logic;
-        frame_start       : out std_logic;
-        frame_end         : out std_logic;
-        frame_num         : out std_logic_vector(15 downto 0);
-        line_start        : out std_logic;
-        line_end          : out std_logic;
-        pix_data          : out std_logic_vector(15 downto 0) := (others => '0');   -- (7 downto 0) = ilk bayt
-        pix_valid         : out std_logic;
-        cnt_ecc_corrected : out unsigned(15 downto 0);
-        cnt_ecc_error     : out unsigned(15 downto 0);
-        cnt_crc_error     : out unsigned(15 downto 0);
-        cnt_odd_wc        : out unsigned(15 downto 0);
-        last_wc           : out std_logic_vector(15 downto 0);
-        last_di           : out std_logic_vector(7 downto 0)
+        clk                     : in  std_logic;
+        reset                   : in  std_logic;
+        merged_word             : in  std_logic_vector(15 downto 0);
+        merged_valid            : in  std_logic;
+        packet_end              : in  std_logic;
+        frame_start             : out std_logic;
+        frame_end               : out std_logic;
+        frame_number            : out std_logic_vector(15 downto 0);
+        line_start              : out std_logic;
+        line_end                : out std_logic;
+        payload_word            : out std_logic_vector(15 downto 0);   -- (7 downto 0) = ilk bayt
+        payload_valid           : out std_logic;
+        count_ecc_corrected     : out unsigned(15 downto 0);
+        count_ecc_uncorrectable : out unsigned(15 downto 0);
+        count_crc_error         : out unsigned(15 downto 0);
+        count_odd_word_count    : out unsigned(15 downto 0);
+        last_word_count         : out std_logic_vector(15 downto 0);
+        last_data_identifier    : out std_logic_vector(7 downto 0)
     );
 end entity;
 
 architecture rtl of csi2_packet_decoder is
-    -- CRC-16 (polinom 0x1021, yansitilmis 0x8408, baslangic 0xFFFF), LSB once
-    function crc16_byte(c : std_logic_vector(15 downto 0); b : std_logic_vector(7 downto 0)) return std_logic_vector is
-        variable t  : std_logic_vector(15 downto 0) := c;
-        variable fb : std_logic;
+    -- CRC-16 (polinom 0x1021, yansitilmis 0x8408, baslangic 0xFFFF), once en dusuk bit
+    function crc16_add_byte(crc_value : std_logic_vector(15 downto 0);
+                            data_byte : std_logic_vector(7 downto 0)) return std_logic_vector is
+        variable crc_next : std_logic_vector(15 downto 0) := crc_value;
+        variable feedback : std_logic;
     begin
-        for i in 0 to 7 loop
-            fb := b(i) xor t(0);
-            t  := '0' & t(15 downto 1);
-            if fb = '1' then t := t xor x"8408"; end if;
+        for bit_number in 0 to 7 loop
+            feedback := data_byte(bit_number) xor crc_next(0);
+            crc_next := '0' & crc_next(15 downto 1);
+            if feedback = '1' then
+                crc_next := crc_next xor x"8408";
+            end if;
         end loop;
-        return t;
+        return crc_next;
     end function;
-    type st_t is (S_H0, S_H1, S_PAY, S_CRC, S_DONE);
-    signal st        : st_t := S_H0;
-    signal di_r      : std_logic_vector(7 downto 0) := (others => '0');
-    signal wclo_r    : std_logic_vector(7 downto 0) := (others => '0');
-    signal remaining : unsigned(15 downto 0) := (others => '0');
-    signal pass      : std_logic := '0';
-    signal first     : std_logic := '0';
-    signal crc       : std_logic_vector(15 downto 0) := (others => '1');
-    signal hdr, hdr_fix : std_logic_vector(23 downto 0);
-    signal ecc_corr, ecc_bad : std_logic;
-    signal c_eccc, c_ecce, c_crc, c_odd : unsigned(15 downto 0) := (others => '0');
-begin
-    hdr <= din(7 downto 0) & wclo_r & di_r;
-    u_ecc : entity work.csi2_ecc
-        port map (data_in => hdr, ecc_in => din(15 downto 8), data_out => hdr_fix,
-                  corrected => ecc_corr, uncorrectable => ecc_bad);
 
-    cnt_ecc_corrected <= c_eccc;
-    cnt_ecc_error     <= c_ecce;
-    cnt_crc_error     <= c_crc;
-    cnt_odd_wc        <= c_odd;
+    constant DATA_TYPE_FRAME_START : std_logic_vector(5 downto 0) := "000000";
+    constant DATA_TYPE_FRAME_END   : std_logic_vector(5 downto 0) := "000001";
+
+    type state_type is (
+        STATE_HEADER_FIRST_WORD,
+        STATE_HEADER_SECOND_WORD,
+        STATE_PAYLOAD,
+        STATE_CRC,
+        STATE_WAIT_PACKET_END
+    );
+    signal state                    : state_type := STATE_HEADER_FIRST_WORD;
+    signal saved_data_identifier    : std_logic_vector(7 downto 0) := (others => '0');
+    signal saved_word_count_low     : std_logic_vector(7 downto 0) := (others => '0');
+    signal bytes_remaining          : unsigned(15 downto 0) := (others => '0');
+    signal pass_payload             : std_logic := '0';   -- bu paketin verisi disari verilecek
+    signal first_payload_word       : std_logic := '0';
+    signal running_crc              : std_logic_vector(15 downto 0) := (others => '1');
+    signal header_raw               : std_logic_vector(23 downto 0);
+    signal header_corrected         : std_logic_vector(23 downto 0);
+    signal header_ecc_corrected     : std_logic;
+    signal header_ecc_uncorrectable : std_logic;
+    signal ecc_corrected_counter     : unsigned(15 downto 0) := (others => '0');
+    signal ecc_uncorrectable_counter : unsigned(15 downto 0) := (others => '0');
+    signal crc_error_counter         : unsigned(15 downto 0) := (others => '0');
+    signal odd_word_count_counter    : unsigned(15 downto 0) := (others => '0');
+    signal payload_word_register     : std_logic_vector(15 downto 0) := (others => '0');
+begin
+    -- ikinci baslik kelimesi geldigi anda: {WC yuksek, WC dusuk, DI}, ECC = merged_word(15:8)
+    header_raw <= merged_word(7 downto 0) & saved_word_count_low & saved_data_identifier;
+    header_check : entity work.csi2_ecc
+        port map (header_in => header_raw, ecc_in => merged_word(15 downto 8), header_out => header_corrected,
+                  corrected => header_ecc_corrected, uncorrectable => header_ecc_uncorrectable);
+
+    payload_word            <= payload_word_register;
+    count_ecc_corrected     <= ecc_corrected_counter;
+    count_ecc_uncorrectable <= ecc_uncorrectable_counter;
+    count_crc_error         <= crc_error_counter;
+    count_odd_word_count    <= odd_word_count_counter;
 
     process(clk)
-        variable di : std_logic_vector(7 downto 0);
-        variable wc : std_logic_vector(15 downto 0);
-        variable dt : std_logic_vector(5 downto 0);
-        variable vc : std_logic_vector(1 downto 0);
+        variable data_identifier : std_logic_vector(7 downto 0);
+        variable word_count      : std_logic_vector(15 downto 0);
+        variable packet_type     : std_logic_vector(5 downto 0);
+        variable packet_channel  : std_logic_vector(1 downto 0);
     begin
         if rising_edge(clk) then
-            di := hdr_fix(7 downto 0);
-            wc := hdr_fix(23 downto 8);
-            dt := di(5 downto 0);
-            vc := di(7 downto 6);
-            frame_start <= '0'; frame_end <= '0';
-            line_start  <= '0'; line_end  <= '0';
-            pix_valid   <= '0';
-            if rst = '1' then
-                st <= S_H0;
-                c_eccc <= (others => '0'); c_ecce <= (others => '0');
-                c_crc  <= (others => '0'); c_odd  <= (others => '0');
-                last_wc <= (others => '0'); last_di <= (others => '0'); frame_num <= (others => '0');
-            elsif pkt_end = '1' then
-                st <= S_H0;
-            elsif din_valid = '1' then
-                case st is
-                    when S_H0 =>
-                        di_r <= din(7 downto 0); wclo_r <= din(15 downto 8); st <= S_H1;
-                    when S_H1 =>
-                        if ecc_corr = '1' then c_eccc <= c_eccc + 1; end if;
-                        if ecc_bad = '1' then
-                            c_ecce <= c_ecce + 1;
-                            st <= S_DONE;                       -- basliga guvenilmez: paketi at
+            data_identifier := header_corrected(7 downto 0);
+            word_count      := header_corrected(23 downto 8);
+            packet_type     := data_identifier(5 downto 0);
+            packet_channel  := data_identifier(7 downto 6);
+            frame_start   <= '0';
+            frame_end     <= '0';
+            line_start    <= '0';
+            line_end      <= '0';
+            payload_valid <= '0';
+            if reset = '1' then
+                state                     <= STATE_HEADER_FIRST_WORD;
+                ecc_corrected_counter     <= (others => '0');
+                ecc_uncorrectable_counter <= (others => '0');
+                crc_error_counter         <= (others => '0');
+                odd_word_count_counter    <= (others => '0');
+                last_word_count           <= (others => '0');
+                last_data_identifier      <= (others => '0');
+                frame_number              <= (others => '0');
+            elsif packet_end = '1' then
+                state <= STATE_HEADER_FIRST_WORD;
+            elsif merged_valid = '1' then
+                case state is
+                    when STATE_HEADER_FIRST_WORD =>
+                        saved_data_identifier <= merged_word(7 downto 0);
+                        saved_word_count_low  <= merged_word(15 downto 8);
+                        state                 <= STATE_HEADER_SECOND_WORD;
+
+                    when STATE_HEADER_SECOND_WORD =>
+                        if header_ecc_corrected = '1' then
+                            ecc_corrected_counter <= ecc_corrected_counter + 1;
+                        end if;
+                        if header_ecc_uncorrectable = '1' then
+                            ecc_uncorrectable_counter <= ecc_uncorrectable_counter + 1;
+                            state <= STATE_WAIT_PACKET_END;            -- basliga guvenilmez: paketi at
                         else
-                            last_wc <= wc; last_di <= di;
-                            if unsigned(dt) <= 15 then          -- kisa paket
-                                if vc = CFG_VC then
-                                    if dt = "000000" then frame_start <= '1'; frame_num <= wc; end if;
-                                    if dt = "000001" then frame_end <= '1'; end if;
+                            last_word_count      <= word_count;
+                            last_data_identifier <= data_identifier;
+                            if unsigned(packet_type) <= 15 then        -- kisa paket
+                                if packet_channel = VIRTUAL_CHANNEL then
+                                    if packet_type = DATA_TYPE_FRAME_START then
+                                        frame_start  <= '1';
+                                        frame_number <= word_count;
+                                    end if;
+                                    if packet_type = DATA_TYPE_FRAME_END then
+                                        frame_end <= '1';
+                                    end if;
                                 end if;
-                                st <= S_DONE;
-                            elsif wc(0) = '1' then
-                                c_odd <= c_odd + 1;
-                                st <= S_DONE;
-                            elsif unsigned(wc) = 0 then
-                                crc <= x"FFFF"; st <= S_CRC;
+                                state <= STATE_WAIT_PACKET_END;
+                            elsif word_count(0) = '1' then             -- tek WC desteklenmiyor
+                                odd_word_count_counter <= odd_word_count_counter + 1;
+                                state <= STATE_WAIT_PACKET_END;
+                            elsif unsigned(word_count) = 0 then
+                                running_crc <= x"FFFF";
+                                state       <= STATE_CRC;
                             else
-                                remaining <= unsigned(wc);
-                                if dt = CFG_DT and vc = CFG_VC then pass <= '1'; else pass <= '0'; end if;
-                                first <= '1';
-                                crc   <= x"FFFF";
-                                st    <= S_PAY;
+                                bytes_remaining <= unsigned(word_count);
+                                if packet_type = DATA_TYPE and packet_channel = VIRTUAL_CHANNEL then
+                                    pass_payload <= '1';
+                                else
+                                    pass_payload <= '0';
+                                end if;
+                                first_payload_word <= '1';
+                                running_crc        <= x"FFFF";
+                                state              <= STATE_PAYLOAD;
                             end if;
                         end if;
-                    when S_PAY =>
-                        crc       <= crc16_byte(crc16_byte(crc, din(7 downto 0)), din(15 downto 8));
-                        remaining <= remaining - 2;
-                        first     <= '0';
-                        if pass = '1' then
-                            pix_data   <= din;
-                            pix_valid  <= '1';
-                            line_start <= first;
-                            if remaining = 2 then line_end <= '1'; end if;
+
+                    when STATE_PAYLOAD =>
+                        running_crc        <= crc16_add_byte(crc16_add_byte(running_crc, merged_word(7 downto 0)), merged_word(15 downto 8));
+                        bytes_remaining    <= bytes_remaining - 2;
+                        first_payload_word <= '0';
+                        if pass_payload = '1' then
+                            payload_word_register <= merged_word;
+                            payload_valid         <= '1';
+                            line_start            <= first_payload_word;
+                            if bytes_remaining = 2 then
+                                line_end <= '1';
+                            end if;
                         end if;
-                        if remaining = 2 then st <= S_CRC; end if;
-                    when S_CRC =>
-                        if din /= crc then c_crc <= c_crc + 1; end if;
-                        st <= S_DONE;
-                    when S_DONE =>
-                        null;   -- EoT (pkt_end) bekle
+                        if bytes_remaining = 2 then
+                            state <= STATE_CRC;
+                        end if;
+
+                    when STATE_CRC =>
+                        if merged_word /= running_crc then
+                            crc_error_counter <= crc_error_counter + 1;
+                        end if;
+                        state <= STATE_WAIT_PACKET_END;
+
+                    when STATE_WAIT_PACKET_END =>
+                        null;                                          -- packet_end bekle
                 end case;
             end if;
         end if;

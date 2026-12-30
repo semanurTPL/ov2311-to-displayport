@@ -20,14 +20,14 @@ entity mipi_train_rst is
 end entity;
 
 architecture rtl of mipi_train_rst is
-    signal s : std_logic_vector(2 downto 0) := (others => '0');
+    signal reset_release_chain : std_logic_vector(2 downto 0) := (others => '0');
 begin
     process(rx_clk, rst_n) begin
         if rst_n = '0' then
-            s <= (others => '0');
+            reset_release_chain <= (others => '0');
         elsif rising_edge(rx_clk) then
-            s <= s(1 downto 0) & '1';
+            reset_release_chain <= reset_release_chain(1 downto 0) & '1';
         end if;
     end process;
-    train_reset_n <= clk_train_done and s(2);
+    train_reset_n <= clk_train_done and reset_release_chain(2);
 end architecture;
